@@ -29,6 +29,7 @@ fireSpots = {} -- surfaces that the fireballs touched this tick
 relightSpots = {} -- where fires were started, to try again later
 moreFiresAllowed = false
 blasts = {} -- for every group, the pressure wave of the explosion it came from
+budgets = {} -- for every group, the energy that's left of the explosion it came from. Shared when it splits up.
 wakes = {} -- for every group, the moving objects that drag its fire along
 patterns = {} -- for every group, where the lobes on its surface are
 touchingPairs = {} -- fireballs that could merge the next time they're checked
@@ -219,6 +220,7 @@ function copyPattern(from, to)
 	patterns[to] = {offset = pattern.offset, rolled = pattern.rolled}
 	-- and it's still in the same pressure wave
 	blasts[to] = blasts[from]
+	budgets[to] = budgets[from]
 end
 
 function setGroup(sparks, group)
@@ -347,6 +349,12 @@ end
 
 function mergeFireballs(first, second)
 	if #first.sparks < #second.sparks then first, second = second, first end
+	-- together they have the energy that both had left
+	local one, other = budgets[first.group], budgets[second.group]
+	if one ~= nil and other ~= nil and one ~= other then
+		one.left = (one.left * #first.sparks + other.left * #second.sparks) / (#first.sparks + #second.sparks)
+	end
+	budgets[second.group] = nil
 	setGroup(second.sparks, first.group)
 	patterns[second.group] = nil
 	wakes[second.group] = nil
@@ -398,7 +406,12 @@ function calcFireballFlow(fireball)
 	local thermal = math.sqrt(heat) / ringRadius * VALUES.BUOYANCY_SCALE
 	-- the roll takes time to develop
 	local spread = 1 - math.exp(-age / math.max(TOOL.fireballRollTime.value, 0.01))
-	local rolled = gravity * spread
+	-- It only rolls up while it rises, and it has to get about as far as it's wide. A small part of 
+	-- the fire doesn't have enough hot gas for it either. The rest just expands and cools down.
+	local risen = 0
+	for i=1, count do risen = risen + sparks[i].risen end
+	local whole = math.min(count / math.max(#allSparks, 1) * VALUES.ROLL_MASS, 1)
+	local rolled = gravity * spread * whole * (1 - math.exp(-risen / count / (ringRadius * VALUES.ROLL_RISE)))
 
 	-- When most of a fireball is under a ceiling it can't roll. The hot gas collects in a 
 	-- layer instead, that's deeper when there's more of it and less room to spread out.
@@ -432,6 +445,9 @@ function smokeTick(dt)
 	local count = VALUES.SOOT_PUFFS * puffShare() * smokeShare()
 	for s = 1, #smoke do
 		-- many thin puffs that overlap look more solid than a few thick ones
+		-- less where it can't be seen, and up close (see smokeForFlame)
+		local view = smoothPuffs and smoke[s].view or 1
+		local count = count * math.min(view, 1 / view)
 		local times = math.floor(count) + (math.random() < count % 1 and 1 or 0)
 		for i=1, times do makeSmoke(smoke[s]) end
 	end
@@ -565,6 +581,7 @@ function simulationTick(dt)
 	lightFiresTick()
 	if #fireballs == 0 then 
 		allSparks = {}
+		sights = {}
 		return 
 	end
 
@@ -600,6 +617,7 @@ function simulationTick(dt)
 	local stickSize = VALUES.STICK_SIZE
 	local neighbors = stickiness > 0 and measureNeighbors(stickSize) or nil
 
+	local crowded = max(#allSparks * VALUES.BUDGET_CROWD, 1)
 	local insulated = max(#allSparks * VALUES.THIN, 1) -- sparks nearby, to keep the cold out
 
 	local newSparks = {}
@@ -632,6 +650,12 @@ function simulationTick(dt)
 		fireball.blast = blast
 		local pressure = blast ~= nil and blast.strength or 0
 		local fireballWakes = pressure < 0.5 and findWakes(fireball, wakeDrag * (1 - pressure)) or {}
+		local budget = budgets[fireball.group]
+		local power = budget ~= nil and pressure < 0.5 and budget.left or 0
+		fireball.power = power
+		local lifted = max(velX * axisX + velY * axisY + velZ * axisZ, 0) * (1 - pressure)
+		local pushed = min(power * 4, 1) -- until almost everything is spent
+		local spent = 0
 		local corePull = VALUES.RING_GATHER * math.abs(rollSpeed) / ringRadius * flatness
 		for s = 1, sparkCount do
 			local spark = fireball.sparks[s]
@@ -640,6 +664,7 @@ function simulationTick(dt)
 			-- Something else than the fireball carries it: a passing object, or its own speed
 			local driven = max(spark.dragged, spark.drawn)
 			-- Evolve the spark
+			spark.risen = spark.risen + lifted
 			-- Fizzling verses splitting are the fundimental opposing lifespan forces
 			-- fizzling, when a spark dies spontaneously
 			-- the sparks further away from the hottest part of the fireball will die out
@@ -769,6 +794,30 @@ function simulationTick(dt)
 				exposed = near.open * (1 - pressure)
 			end
 
+			-- Spend what's left of the explosion: go on in the same direction, or to where there's less 
+			-- fire. A spark that ran in to something can't, so the others get more of it.
+			if power > 0.001 and near ~= nil then
+				-- there's only pressure where it's crowded, not for a few sparks on their own
+				local crowd = min(near.count / crowded, 1)
+				local fast = VALUES.BUDGET_SPEED * sqrt(power) * crowd
+				spark.drawn = max(spark.drawn, pushed * crowd)
+				local turn = VALUES.BUDGET_TURN
+				local vx, vy, vz = dirX + near.pushX * turn, dirY + near.pushY * turn, dirZ + near.pushZ * turn
+				local wall = spark.surfaceNormal
+				if wall ~= nil then
+					-- there's no fire inside of a wall, but it can't go there. It gets pushed off.
+					local inward = min(vx * wall[1] + vy * wall[2] + vz * wall[3], 0) - VALUES.BUDGET_BOUNCE
+					vx, vy, vz = vx - wall[1] * inward, vy - wall[2] * inward, vz - wall[3] * inward
+				end
+				local length = max(sqrt(vx * vx + vy * vy + vz * vz), 0.0001)
+				local more = max(fast - speed, 0) * VALUES.BUDGET_PUSH
+				vx, vy, vz = dirX * speed + vx / length * more, dirY * speed + vy / length * more, dirZ * speed + vz / length * more
+				speed = max(sqrt(vx * vx + vy * vy + vz * vz), 0.0001)
+				dirX, dirY, dirZ = vx / speed, vy / speed, vz / speed
+				-- it's used up by sparks that fly free. The ones that run in to things leave it to them.
+				spent = spent + speed * min(spark.ticksOffSurface / VALUES.BUDGET_FREE, 1)
+			end
+
 			-- get dragged along behind objects that fly by (see findWakes)
 			local dragged = spark.dragged * 0.96
 			for w=1, #fireballWakes do
@@ -812,19 +861,34 @@ function simulationTick(dt)
 			-- air gets through it.
 			if near ~= nil then loss = loss + max(1 - near.count / insulated, 0) * speed * VALUES.THIN_COOLING end
 			loss = loss + VALUES.FRAGMENT_COOLING * ((1 - fireball.mass) * (1 - pressure) + spark.dragged * 0.5)
-			spark.heat = spark.heat * (1 - min(loss, 1))
+			spark.heat = spark.heat * (1 - min(loss * (1 - 0.8 * pushed), 1))
 
 			-- See what's in the way of where it's going
 			dir = {dirX, dirY, dirZ}
 			local travel = speed
-			local hit, dist, normal, shape = QueryRaycast(pos, dir, speed + surfaceGap, 0.025)
+			-- Looking takes long. So look further ahead, and only look again when it gets to the end of 
+			-- that, or when it turned away from it. In the open that's hardly ever.
+			local hit, dist, normal, shape = false
+			local need = speed + surfaceGap
+			local lookX, lookY, lookZ = dirX - spark.lookX, dirY - spark.lookY, dirZ - spark.lookZ
+			spark.astray = spark.astray + sqrt(lookX * lookX + lookY * lookY + lookZ * lookZ) * speed
+			if spark.clear < need or spark.astray > VALUES.ASTRAY then
+				local ahead = speed * VALUES.LOOK_AHEAD + surfaceGap
+				hit, dist, normal, shape = QueryRaycast(pos, dir, ahead, 0.025)
+				spark.clear = hit and dist or ahead
+				spark.lookX, spark.lookY, spark.lookZ, spark.astray = dirX, dirY, dirZ, 0
+				if hit and dist > need then hit = false end
+			end
+			spark.clear = spark.clear - speed
 			if hit then
 				-- Burn the surface when landing on it, and only now and then while moving along 
 				-- it. Sparks split from the same parent hit the same spot, so repeats within 
 				-- a tick are skipped.
 				if spark.ticksOffSurface > 10 or random(1, slideBurnFreq) == 1 then
 					if makesHoles and firstInCell(holesMade, pos, holeSize) then
-						MakeHole(pos, holeSoft, holeMedium, holeHard)
+						-- the more pressure is behind it, the deeper it goes
+						local bite = 1 + power * VALUES.BUDGET_BITE
+						MakeHole(pos, holeSoft * bite, holeMedium * bite, holeHard * bite)
 					end
 					if firstInCell(paintsMade, pos, paintSize) then
 						Paint(pos, 0.8, "explosion")
@@ -832,6 +896,7 @@ function simulationTick(dt)
 				end
 				pos, dir, speed, travel = slideAlong(spark, pos, dir, speed, dist, normal, shape, fireball)
 				spark.ticksOffSurface = 0
+				spark.clear = 0 -- it went another way
 			else
 				spark.surfaceNormal = nil
 				spark.ticksOffSurface = spark.ticksOffSurface + 1
@@ -872,7 +937,8 @@ function simulationTick(dt)
 			if sparkStillAlive and spark.speed > deathSpeed then
 				-- the old spark continues on
 				spark.pos = {pos[1] + dir[1] * travel, pos[2] + dir[2] * travel, pos[3] + dir[3] * travel}
-				spark.age = spark.age + 1
+				-- it doesn't get older while there's energy left to spend
+				spark.age = spark.age + 1 - pushed
 				spark.splitFreq = floor(min(spark.splitFreq + splitFreqInc, splitFreqEnd))
 				newCount = newCount + 1
 				newSparks[newCount] = spark -- will be assigned to a fireball next tick
@@ -899,6 +965,8 @@ function simulationTick(dt)
 				smoke[#smoke + 1] = spark
 			end
 		end
+
+		if spent > 0 then budget.left = max(budget.left - spent / #allSparks / VALUES.BUDGET_REACH, 0) end
 
 		-- spawn fire
 		for probe=1, sparkCount do
@@ -966,6 +1034,11 @@ function slideAlong(spark, pos, dir, speed, dist, normal, shape, fireball)
 	if facing > 0 then nx, ny, nz, facing = -nx, -ny, -nz, -facing end
 	local impact = math.max(-(x * nx + y * ny + z * nz), 0)
 	x, y, z = x + nx * impact, y + ny * impact, z + nz * impact
+	-- what stops the fire gets pushed by it
+	if fireball.power > 0 and impact > 0 and body ~= nil and body ~= 0 then
+		local push = -impact * fireball.power * VALUES.BUDGET_SHOVE
+		ApplyBodyImpulse(body, pos, {nx * push, ny * push, nz * push})
+	end
 
 	-- and turn some of it in to spreading, away from the middle of the fireball
 	local center = fireball.center
@@ -1086,6 +1159,9 @@ function splitSpark(source, fireball, dirVariation, speedVariation)
 		stir = source.stir,
 		dragged = source.dragged,
 		drawn = source.drawn,
+		view = source.view,
+		risen = source.risen,
+		clear = 0, lookX = 0, lookY = 0, lookZ = 0, astray = 0,
 		age = source.age
 	}
 end
@@ -1281,7 +1357,9 @@ function startBlast(bomb)
 		if hit and hitBelow then push = (above - below) * 0.5 end
 		if axis == 1 then pushX = push elseif axis == 2 then pushY = push else pushZ = push end
 	end
+	budgets[bomb.group] = {left = 0}
 	blasts[bomb.group] = {
+		budget = budgets[bomb.group],
 		start = simulationTicks,
 		size = size,
 		x = bomb.position[1], y = bomb.position[2], z = bomb.position[3],
@@ -1322,10 +1400,11 @@ function measureBlastRoom(blast)
 		for i=1, count do filled = filled + math.min(room[i], middle) ^ 3 end
 		if filled < volume then lower = middle else upper = middle end
 	end
-	local total = 0
+	local total, free = 0, 0
 	local share = {}
 	for i=1, count do
 		room[i] = math.min(room[i], lower)
+		free = free + math.min(room[i], size) ^ 3
 		total = total + room[i] ^ 3
 		share[i] = total
 	end
@@ -1333,6 +1412,9 @@ function measureBlastRoom(blast)
 	blast.share = share -- and how much of the gas goes there, added up
 	blast.total = total
 	blast.stretch = lower / size
+	-- What couldn't go as far as it normally does isn't gone. It's left for the sparks that can 
+	-- still go somewhere. The less of it got away, the more pressure there is.
+	blast.budget.left = math.max(1 - free / volume, 0) ^ 2
 end
 
 -- a direction for a spark, more often one with a lot of room
@@ -1562,6 +1644,41 @@ function gasFlow(fireball, pos)
 	return flowX, flowY, flowZ
 end
 
+-- How many flames a spark should get, compared to one that's far away. Fire that can't be seen, 
+-- because it's behind something or behind the camera, hardly gets any. Up close flames are 
+-- smaller (see puffTick), so it takes more of them to cover the same part of the screen.
+sights = {} -- for every place, if it can be seen and when that was checked
+function lookAt(spark)
+	local pos = spark.pos
+	local camera = GetCameraTransform()
+	local eye = camera.pos
+	local x, y, z = pos[1] - eye[1], pos[2] - eye[2], pos[3] - eye[3]
+	local distance = math.max(math.sqrt(x * x + y * y + z * z), 0.01)
+	local view = VALUES.UNSEEN
+	local back = TransformToParentVec(camera, Vec(0, 0, 1))
+	if distance < 3 or -(x * back[1] + y * back[2] + z * back[3]) > distance * 0.3 then
+		-- sparks that are close together are seen together
+		local key = cellKey(pos[1], pos[2], pos[3], VALUES.STICK_SIZE)
+		local sight = sights[key]
+		if sight == nil or simulationTicks > sight.untilTick then
+			sight = {untilTick = simulationTicks + math.random(8, 16), seen = true}
+			if distance > 3 then
+				local dir = {x / distance, y / distance, z / distance}
+				-- not what's right in front of the eyes, that could be the tool
+				local from = {eye[1] + dir[1], eye[2] + dir[2], eye[3] + dir[3]}
+				sight.seen = not QueryRaycast(from, dir, distance - 2, 0, true)
+			end
+			sights[key] = sight
+		end
+		if sight.seen then
+			local size = VALUES.TYPICAL_FLAME * spark.scale / (math.max(distance, 2) * VALUES.LARGEST_FLAME)
+			view = math.min(1 + size * size, VALUES.MOST_VIEW)
+		end
+	end
+	spark.view = view
+	return view
+end
+
 function makeFirePuffs(sparks)
 	if #sparks == 0 then return end
 	local random, sqrt, exp, min, max, floor, abs = math.random, math.sqrt, math.exp, math.min, math.max, math.floor, math.abs
@@ -1582,10 +1699,17 @@ function makeFirePuffs(sparks)
 	-- and go look like noise, because Teardown only draws the ones in front.
 	local perSpark = VALUES.PUFFS_PER_TICK * puffShare() / #sparks
 	local due = {}
+	-- There can't be more than so many flames, so they go to where they fill the screen
+	local share = 1
+	if smoothPuffs then
+		local total = 0
+		for i=1, #sparks do total = total + lookAt(sparks[i]) end
+		share = min(#sparks * VALUES.MORE_PUFFS / max(total, 0.01), VALUES.MOST_SHARE)
+	end
 	for i=1, #sparks do
 		local spark = sparks[i]
 		-- more of them in the flash, when it's still changing fast
-		local count = perSpark * (1 + VALUES.FLASH_PUFFS * exp(-spark.age / VALUES.FLASH_TICKS))
+		local count = perSpark * (smoothPuffs and spark.view * share or 1) * (1 + VALUES.FLASH_PUFFS * exp(-spark.age / VALUES.FLASH_TICKS))
 		if spark.surfaceNormal ~= nil then count = min(count, 0.5) end
 		spark.puffs = min((spark.puffs or random()) + count, VALUES.MAX_PUFFS_PER_SPARK)
 		for c=1, floor(spark.puffs) do
