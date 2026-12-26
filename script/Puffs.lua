@@ -1,0 +1,282 @@
+#include "Defs.lua"
+#include "Utils.lua"
+
+-- Draws all puffs of fire and smoke. There are two ways to do it:
+--
+-- Particles: Teardown moves and draws them. They get light from what's around them. But it 
+-- doesn't really blend smoke, it leaves out random pixels. That looks grainy, and in to 
+-- squares at the edges when it moves fast.
+--
+-- Smooth: the puffs are kept in a list here, and every one is drawn as a picture every tick. 
+-- Those are really see-through. They move along with the gas all the time, so they can last a 
+-- lot longer and far fewer are needed.
+
+PUFF_FIRE, PUFF_SMOKE = 1, 2
+
+smoothPuffs = false
+puffs = {} -- only used when it's smooth
+puffSprites = {{}, {}} -- pictures of fire and of smoke
+puffTime = 0
+
+function loadPuffSprites()
+	for i=1, VALUES.SPRITES do 
+		puffSprites[PUFF_FIRE][i] = LoadSprite("MOD/img/fire"..i..".png")
+		puffSprites[PUFF_SMOKE][i] = LoadSprite("MOD/img/smoke"..i..".png")
+	end
+	smoothPuffs = GetString(REG.TOOL_SMOOTH_PUFFS) ~= "0"
+end
+
+function setSmoothPuffs(on)
+	smoothPuffs = on
+	puffs = {}
+	SetString(REG.TOOL_SMOOTH_PUFFS, on and "1" or "0")
+end
+
+-- how many puffs to make, compared to when they're particles
+function puffShare()
+	if not smoothPuffs then return 1 end
+	-- slow down before there are too many, so new fire is never left out
+	return VALUES.SPRITE_SHARE * math.min((1 - #puffs / VALUES.MAX_SPRITES) * 5, 1)
+end
+
+-- When there are a lot of puffs already there's less new smoke, to leave room for fire. Fire that 
+-- gets too few of them falls apart in to separate flames.
+function smokeShare()
+	if not smoothPuffs then return 1 end
+	return math.min((1 - #puffs / VALUES.MAX_SPRITES) * 2, 1)
+end
+
+-- Colors, sizes and glow are at the start and at the end of its life. The fades are parts of 
+-- its life: when it's all there, and when it starts to disappear. Life is in seconds. Group is 
+-- the fireball it moves along with. Scale is the size of the explosion (see startBlast).
+function makePuff(kind, group, scale, pos, velocity, life, startSize, endSize, alpha, fadeIn, fadeOut, startColor, endColor, startGlow, endGlow, drag)
+	local spin = (math.random() * 2 - 1) * VALUES.PUFF_SPIN
+	if smoothPuffs then
+		if #puffs >= VALUES.MAX_SPRITES then return end
+		if kind == PUFF_SMOKE then endColor = smokeColor() end
+		local larger = math.max(kind == PUFF_FIRE and VALUES.SPRITE_FIRE_SIZE or VALUES.SPRITE_SIZE, VALUES.SPRITE_SMALLEST / startSize) * scale
+		puffs[#puffs + 1] = {
+			kind = kind, group = group, scale = scale, 
+			x = pos[1], y = pos[2], z = pos[3], 
+			vx = velocity[1], vy = velocity[2], vz = velocity[3], 
+			age = 0, life = life, drag = drag, 
+			startSize = startSize * larger, endSize = endSize * larger, 
+			alpha = alpha * (kind == PUFF_FIRE and VALUES.SPRITE_FIRE_DENSITY or VALUES.SPRITE_SMOKE_DENSITY), 
+			fadeIn = fadeIn, fadeOut = fadeOut, 
+			startColor = startColor, endColor = endColor, startGlow = startGlow, endGlow = endGlow, 
+			sprite = puffSprites[kind][math.random(1, VALUES.SPRITES)], 
+			turn = math.random() * math.pi * 2, spin = spin, stretch = 0, 
+			outside = 0.5, lit = 0, 
+			look = math.random(1, 3) -- ticks until it looks for surfaces
+		}
+		return
+	end
+	local most = VALUES.MAX_PUFF_RADIUS
+	ParticleReset()
+	ParticleType("smoke")
+	ParticleTile(math.random(0, 1))
+	ParticleGravity(0)
+	ParticleDrag(drag)
+	ParticleRotation(spin)
+	ParticleRadius(math.min(startSize, most), math.min(endSize, most), "easeout")
+	ParticleAlpha(alpha, 0, "easein", fadeIn, fadeOut)
+	ParticleColor(startColor[1], startColor[2], startColor[3], endColor[1], endColor[2], endColor[3])
+	ParticleEmissive(startGlow, endGlow)
+	SpawnParticle(pos, velocity, life)
+end
+
+-- All smoke ends up the same color, wherever it came from. Some of it's a bit lighter.
+function smokeColor()
+	local color = HSVToRGB(TOOL.smokeColor.value)
+	local reflect = VALUES.SMOKE_REFLECT * (0.5 + math.random())
+	local gray = VALUES.SOOT_GRAY * (0.5 + math.random())
+	return {color[1] * reflect + gray, color[2] * reflect + gray, color[3] * reflect + gray}
+end
+
+-- Fire that burned out leaves smoke behind, in the same place and moving the same way. So the 
+-- black smoke is in between the flames, and closes over them when there are fewer new ones.
+function burnOut(puff)
+	local size = puff.endSize / VALUES.SPRITE_FIRE_SIZE / puff.scale
+	makePuff(PUFF_SMOKE, puff.group, puff.scale, {puff.x, puff.y, puff.z}, {puff.vx, puff.vy, puff.vz}, 
+		VALUES.BURNED_LIFE * (0.6 + 0.8 * math.random()), size * 0.8, size * 1.4, 
+		VALUES.SOOT_DENSITY, 0.15, 0.4, puff.endColor, nil, puff.endGlow * 0.12, 0, VALUES.SOOT_DRAG)
+end
+
+-- Moves the smooth puffs
+function movePuffs()
+	local sin, cos, min, max, exp, sqrt = math.sin, math.cos, math.min, math.max, math.exp, math.sqrt
+	local step = 1 / VALUES.TICKS_PER_SECOND
+	local perSecond = VALUES.TICKS_PER_SECOND
+	puffTime = puffTime + step
+	local flows = {}
+	for i=1, #fireballs do
+		local fireball = fireballs[i]
+		local other = flows[fireball.group]
+		if other == nil or #fireball.sparks > #other.sparks then flows[fireball.group] = fireball end
+	end
+
+	local before = puffs
+	puffs = {}
+	local burned = {}
+	local room = smokeShare()
+	for i=1, #before do
+		local puff = before[i]
+		puff.age = puff.age + step
+		if puff.age < puff.life then
+			puffs[#puffs + 1] = puff
+			local vx, vy, vz = puff.vx, puff.vy, puff.vz
+			local fireball = flows[puff.group]
+			local smoky = puff.kind == PUFF_SMOKE
+			if fireball ~= nil and fireball.ringRadius ~= nil and fireball.blast == nil then
+				-- The gas takes it along. Smoke has cooled down, so it rises less and falls behind.
+				local center = fireball.center
+				local dx, dy, dz = puff.x - center[1], puff.y - center[2], puff.z - center[3]
+				local reach = fireball.ringRadius * 2.5
+				local grip = VALUES.SPRITE_GRIP * exp(-(dx * dx + dy * dy + dz * dz) / (reach * reach))
+				local rise = perSecond * (smoky and VALUES.SMOKE_RISE or 1)
+				local flowX, flowY, flowZ = gasFlow(fireball, {puff.x, puff.y, puff.z})
+				vx = vx + (fireball.velX * rise + flowX - vx) * grip
+				vy = vy + (fireball.velY * rise + flowY - vy) * grip
+				vz = vz + (fireball.velZ * rise + flowZ - vz) * grip
+				puff.flowX, puff.flowY, puff.flowZ = flowX, flowY, flowZ
+				-- how far inside of the cloud it is, and how much light it gets from the fire
+				local distance = max(sqrt(dx * dx + dy * dy + dz * dz), 0.01)
+				local ring = fireball.ringRadius
+				puff.outside = puff.outside + (min(distance / (ring * 1.4), 1) - puff.outside) * 0.1
+				puff.lit = fireball.heat * exp(-distance * distance / (ring * ring * 3))
+			else
+				local slower = 1 - min(puff.drag * step, 1)
+				vx, vy, vz = vx * slower, vy * slower, vz * slower
+				puff.lit = puff.lit * 0.97
+			end
+			puff.vx, puff.vy, puff.vz = vx, vy, vz
+			-- Turbulence: swirls that never squeeze the gas together (an ABC flow), large ones with 
+			-- smaller ones in them. Puffs that are close together swirl together, so it folds in to 
+			-- wisps instead of falling apart.
+			local a, b, c = puff.x * 0.9 + puffTime, puff.y * 0.9, puff.z * 0.9 - puffTime
+			local d, e, f = puff.x * 2.3, puff.y * 2.3 - puffTime * 2, puff.z * 2.3
+			local swirl = VALUES.SWIRL * min(puff.age * 2, 1)
+			local goX = vx + (sin(c) + cos(b) + 0.5 * (sin(f) + cos(e))) * swirl
+			local goY = vy + (sin(a) + cos(c) + 0.5 * (sin(d) + cos(f))) * swirl
+			local goZ = vz + (sin(b) + cos(a) + 0.5 * (sin(e) + cos(d))) * swirl
+			-- Gas can't go through a surface, so it goes along it. Looking for them takes long, so 
+			-- each puff only does that now and then, a bit ahead.
+			puff.look = puff.look - 1
+			if puff.look <= 0 then
+				puff.look = VALUES.SPRITE_LOOK_INTERVAL
+				local speed = max(sqrt(goX * goX + goY * goY + goZ * goZ), 0.01)
+				local hit, _, normal = QueryRaycast({puff.x, puff.y, puff.z}, {goX / speed, goY / speed, goZ / speed}, speed * step * VALUES.SPRITE_LOOK_INTERVAL + 0.2)
+				puff.normal = hit and normal or nil
+			end
+			local normal = puff.normal
+			if normal ~= nil then
+				local inward = min(goX * normal[1] + goY * normal[2] + goZ * normal[3], 0)
+				goX, goY, goZ = goX - normal[1] * inward, goY - normal[2] * inward, goZ - normal[3] * inward
+			end
+			puff.x, puff.y, puff.z = puff.x + goX * step, puff.y + goY * step, puff.z + goZ * step
+		elseif puff.kind == PUFF_FIRE and math.random() < VALUES.BURNED_SMOKE * room then
+			burned[#burned + 1] = puff
+		end
+	end
+	for i=1, #burned do burnOut(burned[i]) end
+end
+
+-- Moves and draws the smooth puffs
+function puffTick(dt)
+	if #puffs == 0 then return end
+	movePuffs()
+	local max, min, floor, sqrt, sin, cos, atan2, pi = math.max, math.min, math.floor, math.sqrt, math.sin, math.cos, math.atan2, math.pi
+	local camera = GetCameraTransform()
+	local eyeX, eyeY, eyeZ = camera.pos[1], camera.pos[2], camera.pos[3]
+	local right = TransformToParentVec(camera, Vec(1, 0, 0))
+	local up = TransformToParentVec(camera, Vec(0, 1, 0))
+	local back = TransformToParentVec(camera, Vec(0, 0, 1))
+	local step = 1 / VALUES.TICKS_PER_SECOND
+
+	local nearest, furthest = math.huge, 0
+	for i=1, #puffs do
+		local puff = puffs[i]
+		local depth = -((puff.x - eyeX) * back[1] + (puff.y - eyeY) * back[2] + (puff.z - eyeZ) * back[3])
+		puff.depth = depth
+		if depth > 0 then
+			nearest, furthest = min(nearest, depth), max(furthest, depth)
+		end
+	end
+
+	-- They have to be drawn from back to front. Sorting them in to layers is a lot faster than 
+	-- sorting them all.
+	local layers = {}
+	local count = VALUES.SPRITE_LAYERS
+	local scale = (count - 1) / max(furthest - nearest, 0.01)
+	for i=1, #puffs do
+		local puff = puffs[i]
+		if puff.depth > 0 then
+			local index = floor((furthest - puff.depth) * scale) + 1
+			local layer = layers[index]
+			if layer == nil then
+				layer = {}
+				layers[index] = layer
+			end
+			layer[#layer + 1] = puff
+		end
+	end
+
+	local ambient, brightness = VALUES.SPRITE_AMBIENT, VALUES.SPRITE_GLOW
+	local aging, deep = VALUES.SMOKE_AGING, VALUES.SMOKE_DEPTH
+	local firelight = VALUES.SMOKE_FIRELIGHT
+	local glowing = makeFireColors()[10]
+	for l=1, count do
+		local layer = layers[l]
+		if layer ~= nil then
+			for i=1, #layer do
+				local puff = layer[i]
+				local part = puff.age / puff.life
+				local slow = 1 - (1 - part) * (1 - part)
+				local size = puff.startSize + (puff.endSize - puff.startSize) * slow
+				local fade = 1
+				if part < puff.fadeIn then fade = part / puff.fadeIn end
+				if part > puff.fadeOut then fade = fade * (1 - part) / (1 - puff.fadeOut) end
+				local alpha = puff.alpha * (1 - part * part) * fade
+				-- one that's right in front of the eyes would hide everything
+				alpha = alpha * min(puff.depth / (size * 2), 1)
+
+				-- Turn along with the flow, and stretch in that direction. That makes streaks of it.
+				puff.turn = puff.turn + puff.spin * step
+				if puff.flowX ~= nil then
+					local across = puff.flowX * right[1] + puff.flowY * right[2] + puff.flowZ * right[3]
+					local above = puff.flowX * up[1] + puff.flowY * up[2] + puff.flowZ * up[3]
+					local speed = sqrt(across * across + above * above)
+					local part = min(speed / VALUES.STRETCH_SPEED, 1)
+					-- it looks the same the other way around, so never more than a quarter turn
+					local off = (atan2(above, across) - puff.turn + pi / 2) % pi - pi / 2
+					puff.turn = puff.turn + off * 0.12 * part
+					puff.stretch = puff.stretch + (part - puff.stretch) * 0.1
+				end
+				local stretch = 1 + VALUES.STRETCH * puff.stretch
+				local x, y = cos(puff.turn), sin(puff.turn)
+				local from, to = puff.startColor, puff.endColor
+				-- smoke stops glowing much sooner than fire does
+				local cooled = puff.kind == PUFF_SMOKE and 1 - (1 - part) ^ 6 or part
+				local lit, ambient = 0, ambient
+				if puff.kind == PUFF_SMOKE then
+					lit = puff.lit * firelight
+					-- the light that gets to it. Old smoke, on the outside, is the lightest. So the folds in 
+					-- it can be seen, and which way they move.
+					ambient = ambient * (1 + aging * part) * (1 - deep * (1 - puff.outside))
+				end
+				-- only what glows has the color of fire, the light on it shows the color of soot
+				local light = (puff.startGlow + (puff.endGlow - puff.startGlow) * cooled) * brightness
+				-- Fire is so bright that it's easily seen when it's hardly there yet. So it lights up and 
+				-- dies down too, or it would pop up.
+				if puff.kind == PUFF_FIRE then light = light * fade end
+				DrawSprite(puff.sprite, 
+					Transform(Vec(puff.x, puff.y, puff.z), QuatAlignXZ(Vec(right[1] * x + up[1] * y, right[2] * x + up[2] * y, right[3] * x + up[3] * y), back)), 
+					size * 2 * stretch, size * 2 / sqrt(stretch), 
+					(from[1] + (to[1] - from[1]) * cooled) * light + to[1] * ambient + glowing[1] * lit, 
+					(from[2] + (to[2] - from[2]) * cooled) * light + to[2] * ambient + glowing[2] * lit, 
+					(from[3] + (to[3] - from[3]) * cooled) * light + to[3] * ambient + glowing[3] * lit, 
+					alpha, true, false, false)
+			end
+		end
+	end
+end
