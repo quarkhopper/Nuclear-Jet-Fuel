@@ -36,12 +36,7 @@ function tick(dt)
 	presetFlash = math.max(presetFlash - dt, 0)
 	scanBrokenTick(dt)
 	detonationTick(dt)
-	fireballCalcTick(dt)
-	separateTick(dt)
-	mergeTick(dt)
-	smokeTick(dt)
-	simulationTick(dt)
-	puffTick(dt)
+	fireTick(dt)
 	impulseTick(dt)
 	if not canInteract(true, false) then
 		-- anytime the tool is not available or interactable

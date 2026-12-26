@@ -28,6 +28,7 @@ simulationTicks = 0
 fireSpots = {} -- surfaces that the fireballs touched this tick
 relightSpots = {} -- where fires were started, to try again later
 moreFiresAllowed = false
+litFires = {} -- the fires that were started, oldest first
 blasts = {} -- for every group, the pressure wave of the explosion it came from
 budgets = {} -- for every group, the energy that's left of the explosion it came from. Shared when it splits up.
 wakes = {} -- for every group, the moving objects that drag its fire along
@@ -117,6 +118,42 @@ function isFireLowEnough(trigger)
 	-- some sparks die right away by hitting the ground, which isn't the fire dying down
 	if ticksSinceDetonation < VALUES.MIN_DETONATION_GAP then return false end
 	return count <= trigger and count < sparksPeak * 0.9
+end
+
+-- Fire has its own clock, that runs on pressure. As long as there's a lot of it everything 
+-- happens in a flash, and when it's gone the fire hangs in the air. What it does stays the same.
+tempo = 1 -- how fast it runs now
+push = 0 -- and how much pressure there is
+stepsAhead = 0 -- the part of the next step that there was already time for
+
+function fireTick(dt)
+	local pressure = 0
+	for i=1, #allSparks do
+		local group = allSparks[i].group
+		local blast, budget = blasts[group], budgets[group]
+		-- the wave that pushes it out, or what's left of it when it's trapped
+		local wave = blast ~= nil and (blast.strength or 1) or 0
+		pressure = pressure + math.max(wave, budget ~= nil and budget.left or 0)
+	end
+	pressure = pressure / math.max(#allSparks, 1)
+	-- it takes a moment to slow down
+	push = math.max(pressure, push * VALUES.PUSH_FADE)
+	tempo = VALUES.REST_SPEED + (VALUES.PUSH_SPEED - VALUES.REST_SPEED) * push
+	stepsAhead = stepsAhead + tempo
+	local steps = math.floor(stepsAhead)
+	stepsAhead = stepsAhead - steps
+	if #allSparks == 0 then stepsAhead = 0 end
+	for step=1, steps do
+		fireballCalcTick(dt)
+		separateTick(dt)
+		mergeTick(dt)
+		smokeTick(dt)
+		simulationTick(dt)
+		movePuffs()
+	end
+	-- these are for the picture, so only once
+	lightSparks(litSparks)
+	drawPuffs(steps)
 end
 
 -- Sort all sparks in to fireballs. Every spark has the number of the group it belongs to. 
@@ -471,6 +508,42 @@ function firstInCell(seen, pos, size)
 	return true
 end
 
+-- Old fires make room for new ones. Teardown doesn't tell how old a fire is, so first it's the
+-- ones that were started here longest ago. Those spread, so after that it's whatever burns 
+-- farthest out in some direction, unless something was lit there just now.
+function putOutOldFires(amount)
+	if #litFires > VALUES.MAX_FIRES then table.remove(litFires, 1) end
+	local removed = 0
+	local now = GetTime()
+	local reach = VALUES.OLD_FIRE_REACH
+	for i=1, VALUES.OLD_FIRE_TRIES do
+		if removed >= amount then break end
+		local pos = nil
+		if #litFires > 0 and now - litFires[1].time > VALUES.OLD_FIRE then
+			pos = table.remove(litFires, 1).pos
+		else
+			local from = VecAdd(fireSpots[1], random_vec(500))
+			local hit, far = QueryClosestFire(from, 1000)
+			if hit and not litJustNow(far) then pos = far end
+		end
+		if pos ~= nil then
+			local corner = Vec(reach, reach, reach)
+			removed = removed + RemoveAabbFires(VecSub(pos, corner), VecAdd(pos, corner))
+		end
+	end
+	return removed
+end
+
+function litJustNow(pos)
+	local now = GetTime()
+	for i=#litFires, 1, -1 do
+		local fire = litFires[i]
+		if now - fire.time > VALUES.OLD_FIRE then return false end
+		if VecLength(VecSub(fire.pos, pos)) < VALUES.OLD_FIRE_REACH * 2 then return true end
+	end
+	return false
+end
+
 -- Teardown only allows a number of fires at the same time, and puts out the oldest when there 
 -- are more. Lighting everything the fireball touches replaces the fires over and over, until
 -- none of them had the time to spread. So only light a few, spaced apart, and let Teardown 
@@ -487,11 +560,15 @@ function lightFiresTick()
 	local allowed = VALUES.NORMAL_MAX_FIRES * 0.75
 	if moreFiresAllowed then allowed = VALUES.MAX_FIRES * 0.75 end
 
+	if #fireSpots > 0 then
+		burning = burning - putOutOldFires(burning + TOOL.firesPerTick.value - allowed)
+	end
 	for i=1, TOOL.firesPerTick.value do
 		if #fireSpots == 0 or burning >= allowed then break end
 		local pos = table.remove(fireSpots, random(1, #fireSpots))
 		if not QueryClosestFire(pos, VALUES.FIRE_SPACING) then
 			SpawnFire(pos)
+			litFires[#litFires + 1] = {pos = pos, time = GetTime()}
 			burning = burning + 1
 			if #relightSpots < VALUES.NORMAL_MAX_FIRES then
 				relightSpots[#relightSpots + 1] = {pos = pos, ticks = random(120, 360)}
@@ -510,6 +587,7 @@ function lightFiresTick()
 				local hit, point = QueryClosestPoint(spot.pos, 1)
 				if hit then
 					SpawnFire(point)
+					litFires[#litFires + 1] = {pos = point, time = GetTime()}
 					burning = burning + 1
 				end
 			end
@@ -579,6 +657,7 @@ end
 -- simlate all interative effects with sparks and fireballs
 function simulationTick(dt)
 	lightFiresTick()
+	litSparks = {}
 	if #fireballs == 0 then 
 		allSparks = {}
 		sights = {}
@@ -993,7 +1072,7 @@ function simulationTick(dt)
 	end
 
 	makeFirePuffs(liveSparks)
-	lightSparks(liveSparks)
+	litSparks = liveSparks
 	if totalHurt > 0 then
 		SetPlayerHealth(GetPlayerHealth() - (totalHurt * VALUES.SPARK_HURT_SCALE))
 	end
@@ -1023,7 +1102,7 @@ function slideAlong(spark, pos, dir, speed, dist, normal, shape, fireball)
 		local velocity = GetBodyVelocity(body)
 		local bodySpeed = VecLength(velocity)
 		if bodySpeed > 0 then
-			local scale = math.min(1, VALUES.WAKE_MAX_SPEED / bodySpeed) / VALUES.TICKS_PER_SECOND
+			local scale = math.min(1, VALUES.WAKE_MAX_SPEED / bodySpeed) / VALUES.TICKS_PER_SECOND / tempo
 			bodyX, bodyY, bodyZ = velocity[1] * scale, velocity[2] * scale, velocity[3] * scale
 		end
 	end
@@ -1254,7 +1333,7 @@ function findWakes(fireball, drag)
 				local radius = (upper[1] - lower[1] + upper[2] - lower[2] + upper[3] - lower[3]) / 6
 				radius = bracket_value(radius, VALUES.WAKE_MAX_RADIUS, VALUES.WAKE_MIN_RADIUS)
 				-- fire can't keep up with everything. Sparks work in meters per tick.
-				local pulled = math.min(speed, VALUES.WAKE_MAX_SPEED) / VALUES.TICKS_PER_SECOND
+				local pulled = math.min(speed, VALUES.WAKE_MAX_SPEED) / VALUES.TICKS_PER_SECOND / tempo
 				local x, y, z = (lower[1] + upper[1]) / 2, (lower[2] + upper[2]) / 2, (lower[3] + upper[3]) / 2
 				-- Inside of the fireball everything is blown around already. It starts to drag fire
 				-- along when it comes out.

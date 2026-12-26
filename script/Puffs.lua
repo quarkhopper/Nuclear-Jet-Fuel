@@ -17,6 +17,11 @@ smoothPuffs = false
 puffs = {} -- only used when it's smooth
 puffSprites = {{}, {}} -- pictures of fire and of smoke
 puffTime = 0
+-- How bright it is around each place: the light of all puffs together, and how much they cover.
+-- A third of the puffs is added each time, so it takes three to know it again.
+glowLight, glowCover = {}, {}
+newLight, newCover = {}, {}
+glowTurn = 0
 
 function loadPuffSprites()
 	for i=1, VALUES.SPRITES do 
@@ -74,11 +79,14 @@ function makePuff(kind, group, scale, drawn, pos, velocity, life, startSize, end
 			wait = 0, steady = 1, -- ticks until the flow is worked out again, and how long that was
 			turning = 0, stretching = 0, 
 			outside = 0.5, lit = 0, 
+			share = 1, glowTurn = #puffs % 3, -- how bright it can be, next to what's around it
 			look = math.random(1, 3) -- ticks until it looks for surfaces
 		}
 		return
 	end
 	local most = VALUES.MAX_PUFF_RADIUS
+	-- Teardown moves these, so they can only go along with the clock of the fire when they're made
+	velocity, life = VecScale(velocity, tempo), life / tempo
 	ParticleReset()
 	ParticleType("smoke")
 	ParticleTile(math.random(0, 1))
@@ -204,6 +212,7 @@ function movePuffs()
 				puff.goX, puff.goY, puff.goZ = goX, goY, goZ
 				puff.steady = change < VALUES.STEADY_FLOW and min(ticks + 1, VALUES.STEADY_TICKS) or max(floor(ticks / 2), 1)
 				puff.wait = puff.steady
+				puff.changed = true
 			end
 			puff.x, puff.y, puff.z = puff.x + puff.goX * step, puff.y + puff.goY * step, puff.z + puff.goZ * step
 		elseif puff.kind == PUFF_FIRE and math.random() < VALUES.BURNED_SMOKE * room * smokeForFlame(puff) then
@@ -213,10 +222,38 @@ function movePuffs()
 	for i=1, #burned do burnOut(burned[i]) end
 end
 
--- Moves and draws the smooth puffs
-function puffTick(dt)
+-- How bright it is around a puff, that's added to it for the next time. It's in between the 
+-- cells around it, or there would be edges.
+function lookAround(puff, reach, bright, cover)
+	local floor = math.floor
+	local x, y, z = puff.x / reach, puff.y / reach, puff.z / reach
+	local key = cellKey(x, y, z, 1)
+	newLight[key] = (newLight[key] or 0) + bright * cover
+	newCover[key] = (newCover[key] or 0) + cover
+	x, y, z = x - 0.5, y - 0.5, z - 0.5
+	local partX, partY, partZ = x - floor(x), y - floor(y), z - floor(z)
+	local light, covered = 0, 0
+	for i=0, 1 do
+		local shareX = i == 0 and 1 - partX or partX
+		for j=0, 1 do
+			local shareY = shareX * (j == 0 and 1 - partY or partY)
+			for k=0, 1 do
+				key = cellKey(x + i, y + j, z + k, 1)
+				local there = glowCover[key]
+				if there ~= nil then
+					local share = shareY * (k == 0 and 1 - partZ or partZ)
+					light, covered = light + glowLight[key] * share, covered + there * share
+				end
+			end
+		end
+	end
+	if covered <= 0 then return bright end
+	return light / covered
+end
+
+-- Draws the smooth puffs. Steps is how many times they moved since the last time.
+function drawPuffs(steps)
 	if #puffs == 0 then return end
-	movePuffs()
 	local max, min, floor, sqrt, sin, cos, atan2, pi = math.max, math.min, math.floor, math.sqrt, math.sin, math.cos, math.atan2, math.pi
 	local camera = GetCameraTransform()
 	local eyeX, eyeY, eyeZ = camera.pos[1], camera.pos[2], camera.pos[3]
@@ -253,10 +290,20 @@ function puffTick(dt)
 		end
 	end
 
+	-- the time that's left for the next step, or the speed would jump up and down
+	local lead = stepsAhead * step
 	local ambient, brightness = VALUES.SPRITE_AMBIENT, VALUES.SPRITE_GLOW
 	local aging, deep = VALUES.SMOKE_AGING, VALUES.SMOKE_DEPTH
 	local firelight = VALUES.SMOKE_FIRELIGHT
-	local glowing = makeFireColors()[10]
+	local fireColors = makeFireColors()
+	local glowing, cool = fireColors[10], fireColors[7]
+	local lone, dimColor, standOut = VALUES.LONE_COOLING, VALUES.DIM_COLOR, VALUES.LONE_BRIGHTER
+	local reach = VALUES.LONE_REACH
+	glowTurn = (glowTurn + 1) % 3
+	if glowTurn == 0 then
+		glowLight, glowCover = newLight, newCover
+		newLight, newCover = {}, {}
+	end
 	for l=1, count do
 		local layer = layers[l]
 		if layer ~= nil then
@@ -279,7 +326,8 @@ function puffTick(dt)
 				-- Turn along with the flow, and stretch in that direction. That makes streaks of it.
 				-- A streak can't turn around like a stick would. When the gas goes another way it falls 
 				-- apart, and new ones form in that direction. So it has to be round before it can turn.
-				if puff.wait == puff.steady then
+				if puff.changed then
+					puff.changed = false
 					local round = max(1 - puff.stretch, 0)
 					-- the more it's drawn out, the more it goes its own way
 					local drawn = puff.drawn
@@ -302,7 +350,7 @@ function puffTick(dt)
 					puff.turning = puff.spin * step * round + off * (1 - (1 - 0.2 * pull * round * round) ^ ticks) / ticks
 					puff.stretching = (pull * max(cos(off * 2), 0) - puff.stretch) * (1 - 0.9 ^ ticks) / ticks
 				end
-				puff.turn, puff.stretch = puff.turn + puff.turning, puff.stretch + puff.stretching
+				puff.turn, puff.stretch = puff.turn + puff.turning * steps, puff.stretch + puff.stretching * steps
 				local drawn = puff.drawn
 				local stretch = 1 + VALUES.STRETCH * (1 - puff.rough + drawn) * puff.stretch
 				local x, y = cos(puff.turn), sin(puff.turn)
@@ -320,13 +368,34 @@ function puffTick(dt)
 				local light = (puff.startGlow + (puff.endGlow - puff.startGlow) * cooled) * brightness
 				-- Fire is so bright that it's easily seen when it's hardly there yet. So it lights up and 
 				-- dies down too, or it would pop up.
-				if puff.kind == PUFF_FIRE then light = light * fade end
+				local fire = puff.kind == PUFF_FIRE
+				if fire then light = light * fade end
+				if puff.glowTurn == glowTurn then
+					local cover = alpha * size * size
+					local bright = fire and light or 0
+					local around = lookAround(puff, reach, bright, cover)
+					if fire then
+						puff.share = puff.share + (min(around / max(bright, 0.01), 1) - puff.share) * (puff.looked and 0.4 or 1)
+						puff.looked = true
+					end
+				end
+				local fromRed, fromGreen, fromBlue = from[1], from[2], from[3]
+				local toRed, toGreen, toBlue = to[1], to[2], to[3]
+				if fire then
+					-- A flame is only as hot as what's around it lets it be. And one that isn't as bright 
+					-- isn't as hot, so it's redder. Or a few pale ones would stand out from the smoke.
+					local hot = min(puff.share * standOut, 1) ^ lone
+					light = light * hot
+					hot = (hot * fade) ^ dimColor
+					fromRed, fromGreen, fromBlue = cool[1] + (fromRed - cool[1]) * hot, cool[2] + (fromGreen - cool[2]) * hot, cool[3] + (fromBlue - cool[3]) * hot
+					toRed, toGreen, toBlue = cool[1] + (toRed - cool[1]) * hot, cool[2] + (toGreen - cool[2]) * hot, cool[3] + (toBlue - cool[3]) * hot
+				end
 				DrawSprite(puff.sprite, 
-					Transform(Vec(puff.x, puff.y, puff.z), QuatAlignXZ(Vec(right[1] * x + up[1] * y, right[2] * x + up[2] * y, right[3] * x + up[3] * y), back)), 
+					Transform(Vec(puff.x + puff.goX * lead, puff.y + puff.goY * lead, puff.z + puff.goZ * lead), QuatAlignXZ(Vec(right[1] * x + up[1] * y, right[2] * x + up[2] * y, right[3] * x + up[3] * y), back)), 
 					size * 2 * stretch, size * 2 / sqrt(stretch), 
-					(from[1] + (to[1] - from[1]) * cooled) * light + to[1] * ambient + glowing[1] * lit, 
-					(from[2] + (to[2] - from[2]) * cooled) * light + to[2] * ambient + glowing[2] * lit, 
-					(from[3] + (to[3] - from[3]) * cooled) * light + to[3] * ambient + glowing[3] * lit, 
+					(fromRed + (toRed - fromRed) * cooled) * light + to[1] * ambient + glowing[1] * lit, 
+					(fromGreen + (toGreen - fromGreen) * cooled) * light + to[2] * ambient + glowing[2] * lit, 
+					(fromBlue + (toBlue - fromBlue) * cooled) * light + to[3] * ambient + glowing[3] * lit, 
 					alpha, true, false, false)
 			end
 		end
