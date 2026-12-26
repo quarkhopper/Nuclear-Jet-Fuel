@@ -260,7 +260,8 @@ SUGGESTED_PRESETS = {
 			sparkFizzleFreq = 18,
 			sparkSplitFreqEnd = 160,
 			ignitionRadius = 7,
-			ignitionFreq = 2,
+			ignitionFreq = 1,
+			firesPerTick = 12,
 			fireGlow = 3,
 			sparkLightIntensity = 5,
 			sparkSmokeLife = 1
@@ -270,6 +271,7 @@ SUGGESTED_PRESETS = {
 			"smokeColor",
 			"ignitionRadius",
 			"ignitionFreq",
+			"firesPerTick",
 			"sparksSimulation",
 			"bombSparks",
 			"blastPowerPrimary",

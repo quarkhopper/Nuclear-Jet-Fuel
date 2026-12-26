@@ -20,6 +20,7 @@ OPTION_RANGES = {
 	sparkHoleVoxelsHard = {0, 20, 1},
 	ignitionRadius = {0, 20, 0.5},
 	ignitionFreq = {1, 200, 1},
+	firesPerTick = {0, 30, 1},
 	impulsePower = {-50, 50, 1},
 	impulseRad = {1, 20, 0.5},
 	impulseTrials = {0, 200, 5},
@@ -184,6 +185,13 @@ function createDefaultOptions()
 		"ignitionFreq",
 		"First ignition frequency (1 = every hit, + for less frequent)")
 	oSet.options[#oSet.options + 1] = oSet.ignitionFreq
+
+	oSet.firesPerTick = create_mode_option(
+		option_type.numeric,
+		2,
+		"firesPerTick",
+		"Most fires started at once (per tick)")
+	oSet.options[#oSet.options + 1] = oSet.firesPerTick
 
 	oSet.impulsePower = create_mode_option(
 		option_type.numeric,

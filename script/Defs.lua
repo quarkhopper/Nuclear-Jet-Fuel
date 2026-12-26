@@ -190,7 +190,6 @@ VALUES.WAKE_MAX_RADIUS = 2.5
 VALUES.WAKE_TIME = 0.4 -- seconds of flight that the wake is long
 VALUES.NORMAL_MAX_FIRES = 200 -- what Teardown allows by itself
 VALUES.MAX_FIRES = 1000
-VALUES.FIRES_PER_TICK = 2
 VALUES.FIRE_SPACING = 0.6 -- meters
 
 -- UI

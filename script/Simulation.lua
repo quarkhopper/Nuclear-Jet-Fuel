@@ -471,7 +471,7 @@ function lightFiresTick()
 	local allowed = VALUES.NORMAL_MAX_FIRES * 0.75
 	if moreFiresAllowed then allowed = VALUES.MAX_FIRES * 0.75 end
 
-	for i=1, VALUES.FIRES_PER_TICK do
+	for i=1, TOOL.firesPerTick.value do
 		if #fireSpots == 0 or burning >= allowed then break end
 		local pos = table.remove(fireSpots, random(1, #fireSpots))
 		if not QueryClosestFire(pos, VALUES.FIRE_SPACING) then

@@ -96,7 +96,7 @@ The suggested presets, and the options in the menu of each, are defined in `/scr
 - __Gasoline__: wide, dirty orange fire with black smoke
 - __Flash bang__: bright, violent and over in a blink
 - __Small charge__: little puff with a tiny mushroom
-- __Incendiary__: small and white hot, and it stays low. It doesn't make holes or push things around, it just lights everything around it that can burn. How far it reaches is the ignition and hurt radius option, and a lower ignition freq starts more fires
+- __Incendiary__: small and white hot, and it stays low. It doesn't make holes or push things around, it just lights everything around it that can burn. How far it reaches is the ignition and hurt radius option, and the most fires started at once option is how many things it lights
 - __Zero gravity__: drifts outward with no up or down
 - __Alien plasma__: violet fire with a tight, fast roll
 - __Object storm__: drags everything nearby into the fire
@@ -157,11 +157,13 @@ The number of voxels removed from hard materials on hit by a spark
 ### Ignition and hurt radius
 Radius used in starting fires from the center of a fireball. Ignition occurs in two phases: a raycast is done from the center of the fireball and, if it hits a surface, a second set of raycasts are done from that point. If the second raycast hits an object then a fire is started at that point. Essentially, a raycast and a "bounce" is done to find the location to start a fire. This radius is also used to determine how far away a player can be hurt by a spark. 
 
-Teardown puts out the oldest fires when there are too many (200, unless a mod raises it). So the fireball only starts a few at a time, spaced apart, and stops when there are 150. From there Teardown spreads them. Places where a fire was started get a second try after the fireball is gone. The mod also raises the limit to 1000. Teardown can still put out fires when the frame rate gets low. Change `MAX_FIRES`, `FIRES_PER_TICK` and `FIRE_SPACING` in `/script/Defs.lua` for more or fewer.
+Teardown puts out the oldest fires when there are too many (200, unless a mod raises it). So the fireball only starts a few at a time, spaced apart, and stops when there are 150. From there Teardown spreads them. Places where a fire was started get a second try after the fireball is gone. The mod also raises the limit to 1000. Teardown can still put out fires when the frame rate gets low. Change the most fires started at once option (see below) for more or fewer, or `MAX_FIRES` and `FIRE_SPACING` in `/script/Defs.lua`.
 ### Ignition freq
 Governs the frequency that an ignition raycast will trigger that will spark fires. This frequency variable affects things as a __denominator__ in the form `1/n`, meaning that the bigger the number, the less frequent the occurrence. A value of 1 will, therefore, ensure a raycast is sent every tick. A very large value (say, in the hundreds or thousands) will happen very infrequently. 
 
 An initial raycast is made from the center of a fireball, to find a location to do a "bounce" and one further raycast to find locations to start a fire.
+### Most fires started at once
+How many fires the fireballs can start in each tick, all together. Higher lights more of what's around before the fireball burns out. It can't start more than the ignition raycasts find a place for, so use a low ignition freq with a high value.
 ### Impulse power
 The amount of impulse applied to a body by a fireball to surrounding objects. This is the power that sucks things up into the explosion and shoots them out. Some objects may even be held _inside_ of fireballs until they die and then dropped, flaming to the ground. 
 #### Calculation
