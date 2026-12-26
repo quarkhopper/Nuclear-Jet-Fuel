@@ -390,6 +390,7 @@ function mergeFireballs(first, second)
 	local one, other = budgets[first.group], budgets[second.group]
 	if one ~= nil and other ~= nil and one ~= other then
 		one.left = (one.left * #first.sparks + other.left * #second.sparks) / (#first.sparks + #second.sparks)
+		one.boxed = (one.boxed * #first.sparks + other.boxed * #second.sparks) / (#first.sparks + #second.sparks)
 	end
 	budgets[second.group] = nil
 	setGroup(second.sparks, first.group)
@@ -466,7 +467,10 @@ function calcFireballFlow(fireball)
 	fireball.rolled = rolled
 	fireball.spread = spread
 	fireball.riseSpeed = source.buoyancy * thermal * gravity
-	fireball.rollSpeed = source.roll * source.buoyancy * thermal * rolled * (1 - confined)
+	-- it can't go around where there wasn't even room for the explosion
+	local budget = budgets[fireball.group]
+	local room = 1 - math.min((budget ~= nil and budget.boxed or 0) * VALUES.ROLL_ROOM, 1)
+	fireball.rollSpeed = VALUES.ROLL_POWER * room * source.roll * source.buoyancy * thermal * rolled * (1 - confined)
 	-- The lobes on the surface move down the outside just as fast as the gas does. This is the 
 	-- speed of the roll (see simulationTick) at the outside, as a part of the height.
 	local pattern = getPattern(fireball.group)
@@ -1436,7 +1440,7 @@ function startBlast(bomb)
 		if hit and hitBelow then push = (above - below) * 0.5 end
 		if axis == 1 then pushX = push elseif axis == 2 then pushY = push else pushZ = push end
 	end
-	budgets[bomb.group] = {left = 0}
+	budgets[bomb.group] = {left = 0, boxed = 0}
 	blasts[bomb.group] = {
 		budget = budgets[bomb.group],
 		start = simulationTicks,
@@ -1494,6 +1498,7 @@ function measureBlastRoom(blast)
 	-- What couldn't go as far as it normally does isn't gone. It's left for the sparks that can 
 	-- still go somewhere. The less of it got away, the more pressure there is.
 	blast.budget.left = math.max(1 - free / volume, 0) ^ 2
+	blast.budget.boxed = blast.budget.left -- this stays, the walls don't go away
 end
 
 -- a direction for a spark, more often one with a lot of room
