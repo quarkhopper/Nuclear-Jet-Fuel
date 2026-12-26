@@ -600,6 +600,8 @@ function simulationTick(dt)
 	local stickSize = VALUES.STICK_SIZE
 	local neighbors = stickiness > 0 and measureNeighbors(stickSize) or nil
 
+	local insulated = max(#allSparks * VALUES.THIN, 1) -- sparks nearby, to keep the cold out
+
 	local newSparks = {}
 	local newCount = 0
 	local liveSparks = {} -- sparks that get a fire puff and light this tick
@@ -635,6 +637,8 @@ function simulationTick(dt)
 			local spark = fireball.sparks[s]
 			local pos = spark.pos
 			local sparkStillAlive = true
+			-- Something else than the fireball carries it: a passing object, or its own speed
+			local driven = max(spark.dragged, spark.drawn)
 			-- Evolve the spark
 			-- Fizzling verses splitting are the fundimental opposing lifespan forces
 			-- fizzling, when a spark dies spontaneously
@@ -650,13 +654,13 @@ function simulationTick(dt)
 			local heatDistSq = (1 - rolled) * distSq + rolled * coreSq
 			-- trapped fire keeps its heat, all through the space it fills
 			if spark.ticksTrapped > 0 then heatDistSq = heatDistSq * (1 - confined * 0.9) end
-			-- and so does fire in the wake of something, however far it's been dragged
-			heatDistSq = heatDistSq * (1 - 0.8 * spark.dragged)
+			-- and so does fire that something else carries, however far it went
+			heatDistSq = heatDistSq * (1 - 0.8 * driven)
 			local fizzleFreq = spark.fizzleFreq
 			-- a few leftover sparks of an old fireball go out soon
 			if sparkCount < 40 and fireball.age > cooling then fizzleFreq = fizzleFreq * 0.2 end
 			-- the same for fire that ended up far away from the rest
-			if distSq > ringSq * 6 and spark.dragged < 0.3 then fizzleFreq = fizzleFreq * 0.3 end
+			if distSq > ringSq * 6 and driven < 0.3 then fizzleFreq = fizzleFreq * 0.3 end
 			local chance = max(ceil(fizzleFreq / (1 + heatDistSq / ringSq)), 1)
 			if random(1, chance) == 1 then
 				sparkStillAlive = false
@@ -712,12 +716,18 @@ function simulationTick(dt)
 				flowX = flowX + (pushX - flowX) * pressure
 				flowY = flowY + (pushY - flowY) * pressure
 				flowZ = flowZ + (pushZ - flowZ) * pressure
+				-- Gas that goes further than it would in the open is drawn out. (In the open this is 0.) 
+				-- That's also where it starts to mix with the air.
+				local past = max(VecLength({pos[1] - blast.cx, pos[2] - blast.cy, pos[3] - blast.cz}) - blast.size, 0)
+				spark.drawn = bracket_value(blast.room[at] / blast.size - 1, 1, 0) * exp(-past / VALUES.MIX_LENGTH)
+			else
+				spark.drawn = spark.drawn * exp(-spark.speed / VALUES.MIX_LENGTH)
 			end
 
 			-- the spark loses some of its own speed and picks up that of the flow
 			local dir, speed = spark.dir, spark.speed
-			-- what's in the wake of something stays with that instead
-			local grip = flowGrip * (1 - 0.85 * spark.dragged)
+			-- unless it's driven by something else
+			local grip = flowGrip * (1 - 0.85 * driven)
 			grip = grip + (1 - grip) * pressure
 			local kept = 1 - grip
 			local dirX = dir[1] * speed * kept + flowX * grip
@@ -734,7 +744,7 @@ function simulationTick(dt)
 			local exposed = VALUES.EXPOSED
 			local near = neighbors ~= nil and neighbors[cellKey(pos[1], pos[2], pos[3], stickSize)] or nil
 			if near ~= nil and near.count > 3 then
-				local stick = stickiness * (1 - pressure) * (1 - spark.dragged)
+				local stick = stickiness * (1 - pressure) * (1 - driven)
 				-- move along with it
 				local along = stick * VALUES.STICK_ALONG
 				-- Where there's not much fire, go to where there's more. Dense and hot pockets do the 
@@ -798,6 +808,9 @@ function simulationTick(dt)
 			-- small bits and trails behind objects lose their heat much faster
 			local loss = (0.12 + 1.1 * still ^ 1.5 * spark.age / cooling) / cooling
 			loss = loss * (1 + VALUES.AIR_COOLING * (exposed - VALUES.EXPOSED))
+			-- Fire with other fire around it is insulated. Without, the more it moves the more cold 
+			-- air gets through it.
+			if near ~= nil then loss = loss + max(1 - near.count / insulated, 0) * speed * VALUES.THIN_COOLING end
 			loss = loss + VALUES.FRAGMENT_COOLING * ((1 - fireball.mass) * (1 - pressure) + spark.dragged * 0.5)
 			spark.heat = spark.heat * (1 - min(loss, 1))
 
@@ -1072,6 +1085,7 @@ function splitSpark(source, fireball, dirVariation, speedVariation)
 		heat = source.heat,
 		stir = source.stir,
 		dragged = source.dragged,
+		drawn = source.drawn,
 		age = source.age
 	}
 end
@@ -1585,13 +1599,14 @@ function makeFirePuffs(sparks)
 		local own = spark.fireball
 		local fireball = own.look
 		local pos = spark.pos
+		local driven = max(spark.dragged, spark.drawn)
 		local center = fireball.center
 		local size = fireball.ringRadius
 		-- the average space between the sparks of this fireball
 		local spacing = own.ringRadius * 1.6 * (4 / #own.sparks) ^ (1 / 3)
 		if due[i][2] then
 			-- never far from the spark, or the last few sparks would have loose puffs all around them
-			local around = min(spacing * 0.8, VALUES.PUFF_SPREAD)
+			local around = min(spacing * 0.8, VALUES.PUFF_SPREAD) / (1 + spark.drawn)
 			pos = {
 				pos[1] + (random() * 2 - 1) * around, 
 				pos[2] + (random() * 2 - 1) * around, 
@@ -1622,8 +1637,8 @@ function makeFirePuffs(sparks)
 		chance = max(chance, 1 - fireball.age / 12)
 		-- Fire that got away from the cloud gets no new flames, it just burns out. New ones there would 
 		-- pop up out of nowhere. Unless something dragged it along.
-		if smoothPuffs then chance = chance * (1 - bracket_value((distance - 1) * 2.5, 1, 0) * (1 - spark.dragged)) end
-		if loose > 0.5 and spark.dragged < 0.3 then chance = chance * 0.3 end
+		if smoothPuffs then chance = chance * (1 - bracket_value((distance - 1) * 2.5, 1, 0) * (1 - driven)) end
+		if loose > 0.5 and driven < 0.3 then chance = chance * 0.3 end
 		if random() < chance then
 			-- Three sizes of lobes. The big ones grow with the fireball. The small ones stay the 
 			-- same size, so there are more and more of them. They move down along the outside, as 
@@ -1658,7 +1673,8 @@ function makeFirePuffs(sparks)
 					local loose = VALUES.LOOSE_ENDS + (1 - VALUES.LOOSE_ENDS) * spark.dragged
 					move = shapeOut * (1 + (distance - 1) * loose) / distance
 				end
-				local shift = min(move, 3)
+				-- what goes its own way isn't a part of that shape
+				local shift = 1 + (min(move, 3) - 1) * (1 - spark.drawn)
 				puffPos = {center[1] + x * shift, center[2] + y * shift, center[3] + z * shift}
 			end
 			-- multiplied, so a crease in any of them is a crease in the result
@@ -1702,11 +1718,12 @@ function makeFirePuffs(sparks)
 			local half = puffLife * 0.5
 			flowX, flowY, flowZ = gasFlow(fireball, {puffPos[1] + flowX * half, puffPos[2] + flowY * half, puffPos[3] + flowZ * half})
 			vx, vy, vz = vx + flowX, vy + flowY, vz + flowZ
-			-- in a wake it goes where the spark goes
-			local dragged, sparkSpeed = spark.dragged, spark.speed * perSecond
-			vx = vx + (spark.dir[1] * sparkSpeed - vx) * dragged
-			vy = vy + (spark.dir[2] * sparkSpeed - vy) * dragged
-			vz = vz + (spark.dir[3] * sparkSpeed - vz) * dragged
+			-- unless something else carries it, then it goes where the spark goes
+			local dragged, sparkSpeed = driven, spark.speed * perSecond
+			local goX, goY, goZ = spark.dir[1], spark.dir[2], spark.dir[3]
+			vx = vx + (goX * sparkSpeed - vx) * dragged
+			vy = vy + (goY * sparkSpeed - vy) * dragged
+			vz = vz + (goZ * sparkSpeed - vz) * dragged
 			local blast = fireball.blast
 			if blast ~= nil then
 				-- Stay behind the front. Puffs can't slow down like it does, so use how far it gets on 
@@ -1743,7 +1760,7 @@ function makeFirePuffs(sparks)
 			-- shell, small ones are streaks with fire in between.
 			radius = radius * (VALUES.FIRE_SIZE + (VALUES.SOOT_SIZE - VALUES.FIRE_SIZE) * soot) * (1 + smoky)
 			puffLife = puffLife * (1 + smoky + VALUES.SOOT_STEADY * soot)
-			local wispy = loose * soot * (1 - spark.dragged)
+			local wispy = loose * soot * (1 - driven)
 			radius = radius + (VALUES.MAX_PUFF_RADIUS - radius) * wispy
 			puffLife = puffLife * (1 + wispy)
 			local thin = (1 - 0.65 * wispy) * (1 - 0.45 * smoky) * min(#fireball.sparks / 60, 1)
@@ -1768,7 +1785,7 @@ function makeFirePuffs(sparks)
 			local emit = glow * flash * (0.04 * cooled + heat ^ VALUES.GLOW_CONTRAST * (1 + VALUES.HOT_GLOW * heat * heat)) / reflect
 			-- In smooth mode it's either fire or smoke. Smoke is large, ragged and slow to go away.
 			local kind = random() < soot and PUFF_SMOKE or PUFF_FIRE
-			makePuff(kind, fireball.group, spark.scale, puffPos, velocity, puffLife, radius * 0.8, radius * (1.2 + smoky), alpha, fadeIn, VALUES.FADE_OUT, 
+			makePuff(kind, fireball.group, spark.scale, spark.drawn, puffPos, velocity, puffLife, radius * 0.8, radius * (1.2 + smoky), alpha, fadeIn, VALUES.FADE_OUT, 
 				startColor, endColor, emit, emit * VALUES.BURN_OUT, 0.1)
 		end
 	end
@@ -1792,7 +1809,7 @@ function makeSmoke(spark)
 	local endColor = {cold[1] * reflect + gray, cold[2] * reflect + gray, cold[3] * reflect + gray}
 	-- old soot hangs around longer, and slowly drifts apart
 	local old = math.min(spark.age / math.max(TOOL.fireballCooling.value, 1), 1.5)
-	makePuff(PUFF_SMOKE, spark.group, spark.scale, VecAdd(spark.pos, random_vec(0.5 + 0.7 * old)), VecAdd(spark.smokeVelocity, random_vec(0.2 + 0.3 * old)), 
+	makePuff(PUFF_SMOKE, spark.group, spark.scale, spark.drawn, VecAdd(spark.pos, random_vec(0.5 + 0.7 * old)), VecAdd(spark.smokeVelocity, random_vec(0.2 + 0.3 * old)), 
 		TOOL.sparkSmokeLife.value * (VALUES.SOOT_LIFE + 1.2 * old), size, size * 2, VALUES.SOOT_DENSITY, 0.08, 0.5, 
 		startColor, endColor, TOOL.fireGlow.value * heat * heat / dark, 0, VALUES.SOOT_DRAG)
 end

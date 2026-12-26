@@ -39,6 +39,7 @@ function createSparkInst(source)
 	inst.blastY = math.random() * 0.24 - 0.12
 	inst.blastZ = math.random() * 0.24 - 0.12
 	inst.dragged = source.dragged or 0 -- 1 when it's behind a moving object
+	inst.drawn = source.drawn or 0 -- how much further it goes than gas that spreads out evenly
 	inst.stir = source.stir or 10 -- how fast it moves inside of the fireball, meters per second
 	inst.ticksOffSurface = 100 -- hasn't touched anything yet
 	inst.ticksTrapped = 0 -- counts down after being stopped by a ceiling

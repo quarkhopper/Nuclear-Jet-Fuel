@@ -48,15 +48,19 @@ end
 
 -- Colors, sizes and glow are at the start and at the end of its life. The fades are parts of 
 -- its life: when it's all there, and when it starts to disappear. Life is in seconds. Group is 
--- the fireball it moves along with. Scale is the size of the explosion (see startBlast).
-function makePuff(kind, group, scale, pos, velocity, life, startSize, endSize, alpha, fadeIn, fadeOut, startColor, endColor, startGlow, endGlow, drag)
+-- the fireball it moves along with. Scale is the size of the explosion (see startBlast). 
+-- Drawn is how much the gas is drawn out: 0 when it spreads out evenly, and 1 when it goes twice 
+-- as far in one direction. The same gas is that much thinner then.
+function makePuff(kind, group, scale, drawn, pos, velocity, life, startSize, endSize, alpha, fadeIn, fadeOut, startColor, endColor, startGlow, endGlow, drag)
+	-- smoke isn't carried along as well as fire
+	if kind == PUFF_SMOKE then drawn = drawn * VALUES.SOOT_FLOW end
 	local spin = (math.random() * 2 - 1) * VALUES.PUFF_SPIN
 	if smoothPuffs then
 		if #puffs >= VALUES.MAX_SPRITES then return end
 		if kind == PUFF_SMOKE then endColor = smokeColor() end
 		local larger = math.max(kind == PUFF_FIRE and VALUES.SPRITE_FIRE_SIZE or VALUES.SPRITE_SIZE, VALUES.SPRITE_SMALLEST / startSize) * scale
 		puffs[#puffs + 1] = {
-			kind = kind, group = group, scale = scale, 
+			kind = kind, group = group, scale = scale, drawn = drawn, rough = 0, 
 			x = pos[1], y = pos[2], z = pos[3], 
 			vx = velocity[1], vy = velocity[2], vz = velocity[3], 
 			age = 0, life = life, drag = drag, 
@@ -65,7 +69,8 @@ function makePuff(kind, group, scale, pos, velocity, life, startSize, endSize, a
 			fadeIn = fadeIn, fadeOut = fadeOut, 
 			startColor = startColor, endColor = endColor, startGlow = startGlow, endGlow = endGlow, 
 			sprite = puffSprites[kind][math.random(1, VALUES.SPRITES)], 
-			turn = math.random() * math.pi * 2, spin = spin, stretch = 0, 
+			turn = math.random() * math.pi * 2, spin = spin, stretch = drawn, new = true, 
+			flowX = 0, flowY = 0, flowZ = 0, 
 			outside = 0.5, lit = 0, 
 			look = math.random(1, 3) -- ticks until it looks for surfaces
 		}
@@ -97,7 +102,7 @@ end
 -- black smoke is in between the flames, and closes over them when there are fewer new ones.
 function burnOut(puff)
 	local size = puff.endSize / VALUES.SPRITE_FIRE_SIZE / puff.scale
-	makePuff(PUFF_SMOKE, puff.group, puff.scale, {puff.x, puff.y, puff.z}, {puff.vx, puff.vy, puff.vz}, 
+	makePuff(PUFF_SMOKE, puff.group, puff.scale, puff.drawn, {puff.x, puff.y, puff.z}, {puff.vx, puff.vy, puff.vz}, 
 		VALUES.BURNED_LIFE * (0.6 + 0.8 * math.random()), size * 0.8, size * 1.4, 
 		VALUES.SOOT_DENSITY, 0.15, 0.4, puff.endColor, nil, puff.endGlow * 0.12, 0, VALUES.SOOT_DRAG)
 end
@@ -127,12 +132,19 @@ function movePuffs()
 			local vx, vy, vz = puff.vx, puff.vy, puff.vz
 			local fireball = flows[puff.group]
 			local smoky = puff.kind == PUFF_SMOKE
+			-- What goes through the air on its own mixes with it. That slows it down and makes it round 
+			-- again, and the speed it loses turns in to turbulence.
+			local lost = puff.drawn * (1 - exp(-sqrt(vx * vx + vy * vy + vz * vz) * step / VALUES.MIX_LENGTH))
+			local drawn = puff.drawn - lost
+			puff.drawn = drawn
+			puff.rough = min(puff.rough + lost, 1)
+			vx, vy, vz = vx * (1 - lost), vy * (1 - lost), vz * (1 - lost)
 			if fireball ~= nil and fireball.ringRadius ~= nil and fireball.blast == nil then
 				-- The gas takes it along. Smoke has cooled down, so it rises less and falls behind.
 				local center = fireball.center
 				local dx, dy, dz = puff.x - center[1], puff.y - center[2], puff.z - center[3]
 				local reach = fireball.ringRadius * 2.5
-				local grip = VALUES.SPRITE_GRIP * exp(-(dx * dx + dy * dy + dz * dz) / (reach * reach))
+				local grip = VALUES.SPRITE_GRIP * (1 - drawn) * exp(-(dx * dx + dy * dy + dz * dz) / (reach * reach))
 				local rise = perSecond * (smoky and VALUES.SMOKE_RISE or 1)
 				local flowX, flowY, flowZ = gasFlow(fireball, {puff.x, puff.y, puff.z})
 				vx = vx + (fireball.velX * rise + flowX - vx) * grip
@@ -233,6 +245,7 @@ function puffTick(dt)
 				local part = puff.age / puff.life
 				local slow = 1 - (1 - part) * (1 - part)
 				local size = puff.startSize + (puff.endSize - puff.startSize) * slow
+				size = size / (1 + puff.drawn)
 				local fade = 1
 				if part < puff.fadeIn then fade = part / puff.fadeIn end
 				if part > puff.fadeOut then fade = fade * (1 - part) / (1 - puff.fadeOut) end
@@ -241,18 +254,26 @@ function puffTick(dt)
 				alpha = alpha * min(puff.depth / (size * 2), 1)
 
 				-- Turn along with the flow, and stretch in that direction. That makes streaks of it.
-				puff.turn = puff.turn + puff.spin * step
-				if puff.flowX ~= nil then
-					local across = puff.flowX * right[1] + puff.flowY * right[2] + puff.flowZ * right[3]
-					local above = puff.flowX * up[1] + puff.flowY * up[2] + puff.flowZ * up[3]
-					local speed = sqrt(across * across + above * above)
-					local part = min(speed / VALUES.STRETCH_SPEED, 1)
-					-- it looks the same the other way around, so never more than a quarter turn
-					local off = (atan2(above, across) - puff.turn + pi / 2) % pi - pi / 2
-					puff.turn = puff.turn + off * 0.12 * part
-					puff.stretch = puff.stretch + (part - puff.stretch) * 0.1
-				end
-				local stretch = 1 + VALUES.STRETCH * puff.stretch
+				-- A streak can't turn around like a stick would. When the gas goes another way it falls 
+				-- apart, and new ones form in that direction. So it has to be round before it can turn.
+				local round = max(1 - puff.stretch, 0)
+				puff.turn = puff.turn + puff.spin * step * round
+				-- the more it's drawn out, the more it goes its own way
+				local drawn = puff.drawn
+				local flowX = puff.flowX + (puff.vx - puff.flowX) * drawn
+				local flowY = puff.flowY + (puff.vy - puff.flowY) * drawn
+				local flowZ = puff.flowZ + (puff.vz - puff.flowZ) * drawn
+				local across = flowX * right[1] + flowY * right[2] + flowZ * right[3]
+				local above = flowX * up[1] + flowY * up[2] + flowZ * up[3]
+				local speed = sqrt(across * across + above * above)
+				local pull = min(speed / VALUES.STRETCH_SPEED, 1) * (1 - puff.rough)
+				-- it looks the same the other way around, so never more than a quarter turn
+				local off = (atan2(above, across) - puff.turn + pi / 2) % pi - pi / 2
+				puff.turn = puff.turn + off * (puff.new and drawn or 0.2 * pull * round * round)
+				if puff.new then off = off * (1 - drawn) end
+				puff.new = false
+				puff.stretch = puff.stretch + (pull * max(cos(off * 2), 0) - puff.stretch) * 0.1
+				local stretch = 1 + VALUES.STRETCH * (1 - puff.rough + drawn) * puff.stretch
 				local x, y = cos(puff.turn), sin(puff.turn)
 				local from, to = puff.startColor, puff.endColor
 				-- smoke stops glowing much sooner than fire does
