@@ -8,6 +8,9 @@
 #include "script/Simulation.lua"
 #include "script/Puffs.lua"
 #include "script/Presets.lua"
+#include "script/Air.lua"
+#include "script/TestSeries.lua"
+#include "script/TestGrid.lua"
 
 ------------------------------------------------
 -- INIT
@@ -23,6 +26,8 @@ function init()
 	loadStartingPreset()
 	loadModes()
 	loadPuffSprites()
+	loadTests()
+	whiteSprite = LoadSprite("MOD/img/white.png")
 
 	spawn_sound = LoadSound("MOD/snd/AddGroup.ogg")
 end
@@ -38,6 +43,9 @@ function tick(dt)
 	detonationTick(dt)
 	fireTick(dt)
 	impulseTick(dt)
+	testTick(dt)
+	airTick(dt)
+	gridTick()
 	if not canInteract(true, false) then
 		-- anytime the tool is not available or interactable
 		plantTimer = 0.1

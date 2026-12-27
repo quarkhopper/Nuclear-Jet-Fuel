@@ -98,6 +98,7 @@ function handleInput(dt)
 			allSparks = {}
 			relightSpots = {}
 			puffs = {}
+			stopTests()
 		end
 
 		if InputPressed(KEY.NEXT_PRESET.key) then
@@ -110,6 +111,16 @@ function handleInput(dt)
 
 		if InputPressed(KEY.DETONATE_MODE.key) then
 			setDetonateMode(detonateMode % #DETONATE_MODES + 1)
+		end
+
+		if InputPressed(KEY.TEST.key) then
+			nextTestStep()
+		end
+		if InputPressed("rightarrow") then switchTest(1) end
+		if InputPressed("leftarrow") then switchTest(-1) end
+
+		if InputPressed(KEY.GRID.key) then
+			switchGrid()
 		end
 
 		if InputPressed(KEY.SMOOTH.key) then

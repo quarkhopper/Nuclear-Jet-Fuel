@@ -42,9 +42,11 @@ KEY.NEXT_PRESET = setup_keybind("Next preset", "next_preset", "C")
 KEY.PLANT_MODE = setup_keybind("Change how to plant", "plant_mode", "M")
 KEY.DETONATE_MODE = setup_keybind("Change how to detonate", "detonate_mode", "B")
 KEY.SMOOTH = setup_keybind("Switch between smooth and particle smoke", "smooth", "N")
+KEY.TEST = setup_keybind("Test series: choose place, start, stop", "test", "K")
+KEY.GRID = setup_keybind("Test grid of flames: show and hide", "grid", "J")
 KEY.CLEAR = setup_keybind("Clear all bombs and fire", "clear", "V")
 
-keybind_options = {KEY.PLANT, KEY.DETONATE, KEY.OPTIONS, KEY.NEXT_PRESET, KEY.PLANT_MODE, KEY.DETONATE_MODE, KEY.SMOOTH, KEY.CLEAR}
+keybind_options = {KEY.PLANT, KEY.DETONATE, KEY.OPTIONS, KEY.NEXT_PRESET, KEY.PLANT_MODE, KEY.DETONATE_MODE, KEY.SMOOTH, KEY.TEST, KEY.GRID, KEY.CLEAR}
 
 function reset_keybinds()
 	for i = 1, #keybind_options do
@@ -57,6 +59,8 @@ end
 -- Modes. The number of the mode in use is saved.
 REG.TOOL_PLANT_MODE = REG.TOOL_NAME .. REG.DELIM .. "plantmode"
 REG.TOOL_DETONATE_MODE = REG.TOOL_NAME .. REG.DELIM .. "detonatemode"
+REG.TEST_PLACE = REG.TOOL_NAME .. REG.DELIM .. "testplace"
+REG.TEST_NEXT = REG.TOOL_NAME .. REG.DELIM .. "testnext3"
 REG.TOOL_SMOOTH_PUFFS = REG.TOOL_NAME .. REG.DELIM .. "smoothpuffs"
 
 PLANT_MODES = {
@@ -111,9 +115,23 @@ VALUES.SPRITE_SHARE = 0.2 -- how many puffs there are, compared to particles. Lo
 VALUES.SPRITE_SIZE = 3 -- how much larger puffs of smoke are
 VALUES.SPRITE_FIRE_SIZE = 2.6 -- and puffs of fire
 VALUES.SPRITE_SMALLEST = 1 -- meters
-VALUES.SPRITE_FIRE_DENSITY = 0.9 -- how solid fire is
+VALUES.SPRITE_FIRE_DENSITY = 0.45 -- how solid fire is
 VALUES.SPRITE_SMOKE_DENSITY = 0.95 -- and smoke
 VALUES.SPRITE_GLOW = 5 -- how bright fire is
+-- A flame that's large on the screen and mostly alone is recognized as a picture. So there are dimmer 
+-- ones around it, that make it blend in to what's behind it. They keep their place, or it would shimmer.
+VALUES.AROUND = 4 -- how many
+VALUES.AROUND_SIZE = 0.55 -- compared to the flame in the middle
+VALUES.AROUND_SOLID = 0.85
+VALUES.AROUND_REDDER = 0.7 -- how soon a dimmer one gets the color of cool fire
+VALUES.AROUND_TILT = 0.35 -- how much they're turned, at most
+VALUES.AROUND_DIM = 0.6 -- how much dimmer they are
+VALUES.AROUND_BILLOWS = 0.6 -- how solid every other one is, when it has the shape of smoke. 0 is the shape of fire.
+VALUES.AROUND_FROM = 0.33 -- how far from the middle they are, compared to the size of the flame
+VALUES.AROUND_COMPANY = 8 -- only when there are about this many flames around it, or fewer
+VALUES.MAX_AROUND = 5000 -- about how many of these there can be. If there are more, only the loneliest get them.
+VALUES.LARGE_FROM = 0.03 -- how large it has to be for that, compared to how far away it is
+VALUES.LARGE_ALL = 0.08 -- and to get all of it
 VALUES.LONE_COOLING = 1 -- how much a flame is dimmed that's brighter than what's around it. 1 makes it the same.
 VALUES.LONE_BRIGHTER = 2 -- how many times brighter it can be before that starts
 VALUES.LONE_REACH = 3 -- meters around it that count
@@ -131,6 +149,8 @@ VALUES.BURNED_SMOKE = 0.8 -- the part of the puffs of fire that leave smoke behi
 VALUES.BURNED_LIFE = 2.8 -- seconds that lasts
 VALUES.SWIRL = 0.5 -- meters per second, turbulence
 VALUES.STRETCH = 0.8 -- how much puffs are stretched in to streaks
+VALUES.STRETCH_ROUND = 1.5 -- how much less that is for gas that's drawn out. It breaks up in to round flames.
+VALUES.STRETCH_LEAST = 0.4 -- the part of it that's always left
 VALUES.STRETCH_SPEED = 4 -- meters per second, when they're stretched the most
 VALUES.PUFF_SPIN = 0.8
 VALUES.BILLOWS = 2.6
@@ -171,9 +191,21 @@ VALUES.FLASH_TICKS = 10
 VALUES.LIGHT_SPARKS = 500
 VALUES.PUSH_SPEED = 3 -- how many times faster everything goes under full pressure
 VALUES.PUSH_FADE = 0.96 -- how much of that is left after each tick without. Lower stops more suddenly.
-VALUES.REST_SPEED = 1.5 -- how many times faster everything goes when the pressure is gone, to the end
+VALUES.REST_SPEED = 2.25 -- how many times faster everything goes when the pressure is gone, to the end
 VALUES.BLAST_TICKS = 28 -- how long the pressure wave shapes the fire
 VALUES.BLAST_SIZE = 0.95
+-- The wave hits objects, up to a few times as far away as fire gets. How hard is per square meter 
+-- that it hits, right next to the explosion.
+VALUES.BLAST_SHOVE = 2500
+VALUES.BLAST_SHOVE_REACH = 3 -- times the size of the wave
+VALUES.BLAST_SHOVE_SPEED = 25 -- meters per second, never faster than this
+-- After the pressure wave comes low pressure, and the air rushes back in. That's one short pulse, 
+-- like a wave in reverse.
+VALUES.REBOUND_TICKS = 24 -- how long it takes
+VALUES.REBOUND_SIZE = 2 -- how large it is, compared to the wave. It gets weaker towards the center.
+VALUES.REBOUND_SPEED = 1.6 -- how fast the air is at the edge, times the size of the wave in a second
+VALUES.REBOUND_GRIP = 0.15 -- how much of that speed the gas takes over in each tick
+VALUES.REBOUND_LIFT = 1 -- it comes in low, so this much of it goes up
 VALUES.FULL_SIZE = 4 -- meters. Explosions smaller than this expand less and have smaller puffs.
 VALUES.BLAST_STRETCH = 2.4 -- how much further it can go through an opening
 VALUES.BLAST_LIFT = 0.8 -- how much the ground pushes it up
@@ -189,7 +221,7 @@ VALUES.UNSEEN = 0.08 -- the part of the flames that fire gets when it can't be s
 VALUES.MOST_VIEW = 9 -- the most flames that fire up close gets, compared to far away
 VALUES.MORE_PUFFS = 2 -- how many there are in total, compared to PUFFS_PER_TICK
 VALUES.MOST_SHARE = 3 -- how many more the rest gets when a lot of the fire can't be seen
-VALUES.THIN = 0.008 -- the part of all fire that has to be nearby, or cold air gets all through it
+VALUES.THIN = .008 -- the part of all fire that has to be nearby, or cold air gets all through it
 VALUES.LOOK_AHEAD = 8 -- ticks that sparks look ahead for surfaces. Higher is faster.
 VALUES.ASTRAY = 0.015 -- meters that they can be next to where they looked, less than the size of a spark
 VALUES.STEADY_FLOW = 0.12 -- meters per second. When the gas around a puff changes less, that's steady.
@@ -203,7 +235,11 @@ VALUES.BUDGET_SHOVE = 40 -- how hard it pushes objects
 VALUES.BUDGET_BOUNCE = 0.5 -- how hard surfaces push it off
 VALUES.BUDGET_FREE = 20 -- ticks after touching something that a spark flies free
 VALUES.BUDGET_REACH = 12 -- meters of free flight that it lasts
+VALUES.THIN_LOSS = 0.02 -- how much heat it loses then in each tick, also when it stands still
 VALUES.THIN_COOLING = 1 -- how much heat it loses then, for every meter it moves
+-- The less fire there is around it, the more the air slows it down. At twice the speed that's four 
+-- times as much, so it only matters for what gets shot out of an opening.
+VALUES.AIR_DRAG = 12
 VALUES.STICK_SIZE = 1.5 -- meters, fire sticks to other fire up to about this far away
 VALUES.STICK_ALONG = 0.4
 VALUES.STICK_PULL = 0.04

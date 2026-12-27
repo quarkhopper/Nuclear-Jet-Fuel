@@ -392,7 +392,7 @@ function mergeFireballs(first, second)
 		one.left = (one.left * #first.sparks + other.left * #second.sparks) / (#first.sparks + #second.sparks)
 		one.boxed = (one.boxed * #first.sparks + other.boxed * #second.sparks) / (#first.sparks + #second.sparks)
 	end
-	budgets[second.group] = nil
+	budgets[second.group] = budgets[first.group] -- there may be smoke of it left
 	setGroup(second.sparks, first.group)
 	patterns[second.group] = nil
 	wakes[second.group] = nil
@@ -553,6 +553,7 @@ end
 -- none of them had the time to spread. So only light a few, spaced apart, and let Teardown 
 -- spread them.
 function lightFiresTick()
+	if harmless then fireSpots, relightSpots = {}, {} end
 	local random = math.random
 	if #fireSpots == 0 and #relightSpots == 0 then return end
 	-- other mods may have set it higher
@@ -658,6 +659,8 @@ function measureNeighbors(size)
 	return result
 end
 
+harmless = false -- when it only looks like an explosion, for the test series
+
 -- simlate all interative effects with sparks and fireballs
 function simulationTick(dt)
 	lightFiresTick()
@@ -702,6 +705,8 @@ function simulationTick(dt)
 
 	local crowded = max(#allSparks * VALUES.BUDGET_CROWD, 1)
 	local insulated = max(#allSparks * VALUES.THIN, 1) -- sparks nearby, to keep the cold out
+
+	findRebounds()
 
 	local newSparks = {}
 	local newCount = 0
@@ -901,6 +906,10 @@ function simulationTick(dt)
 				spent = spent + speed * min(spark.ticksOffSurface / VALUES.BUDGET_FREE, 1)
 			end
 
+			local vx, vy, vz = rebound(spark.group, pos[1], pos[2], pos[3], dirX * speed, dirY * speed, dirZ * speed, perSecond, 1)
+			speed = max(sqrt(vx * vx + vy * vy + vz * vz), 0.0001)
+			dirX, dirY, dirZ = vx / speed, vy / speed, vz / speed
+
 			-- get dragged along behind objects that fly by (see findWakes)
 			local dragged = spark.dragged * 0.96
 			for w=1, #fireballWakes do
@@ -940,11 +949,15 @@ function simulationTick(dt)
 			-- small bits and trails behind objects lose their heat much faster
 			local loss = (0.12 + 1.1 * still ^ 1.5 * spark.age / cooling) / cooling
 			loss = loss * (1 + VALUES.AIR_COOLING * (exposed - VALUES.EXPOSED))
-			-- Fire with other fire around it is insulated. Without, the more it moves the more cold 
-			-- air gets through it.
-			if near ~= nil then loss = loss + max(1 - near.count / insulated, 0) * speed * VALUES.THIN_COOLING end
 			loss = loss + VALUES.FRAGMENT_COOLING * ((1 - fireball.mass) * (1 - pressure) + spark.dragged * 0.5)
-			spark.heat = spark.heat * (1 - min(loss * (1 - 0.8 * pushed), 1))
+			loss = loss * (1 - 0.8 * pushed) -- it stays hot under pressure
+			-- Fire with other fire around it is insulated. Without, cold air gets through it, and more 
+			-- of it when it moves.
+			if near ~= nil then 
+				loss = loss + max(1 - near.count / insulated, 0) * (VALUES.THIN_LOSS + speed * VALUES.THIN_COOLING)
+				speed = max(speed / (1 + VALUES.AIR_DRAG * speed * max(1 - near.count / crowded, 0) ^ 2), 0.0001)
+			end
+			spark.heat = spark.heat * (1 - min(loss, 1))
 
 			-- See what's in the way of where it's going
 			dir = {dirX, dirY, dirZ}
@@ -967,7 +980,7 @@ function simulationTick(dt)
 				-- Burn the surface when landing on it, and only now and then while moving along 
 				-- it. Sparks split from the same parent hit the same spot, so repeats within 
 				-- a tick are skipped.
-				if spark.ticksOffSurface > 10 or random(1, slideBurnFreq) == 1 then
+				if not harmless and (spark.ticksOffSurface > 10 or random(1, slideBurnFreq) == 1) then
 					if makesHoles and firstInCell(holesMade, pos, holeSize) then
 						-- the more pressure is behind it, the deeper it goes
 						local bite = 1 + power * VALUES.BUDGET_BITE
@@ -1060,7 +1073,7 @@ function simulationTick(dt)
 					local ign_probe_pos = VecAdd(fireball.center, VecScale(ign_probe_dir, ign_probe_dist))
 					local mat = GetShapeMaterialAtPosition(ign_probe_shape, ign_probe_pos)
 					if mat == "glass" then
-						MakeHole(ign_probe_pos, 0.2)
+						if not harmless then MakeHole(ign_probe_pos, 0.2) end
 					else
 						fireSpots[#fireSpots + 1] = ign_probe_pos
 						local ign_dir = random_vec(1)
@@ -1077,7 +1090,7 @@ function simulationTick(dt)
 
 	makeFirePuffs(liveSparks)
 	litSparks = liveSparks
-	if totalHurt > 0 then
+	if totalHurt > 0 and not harmless then
 		SetPlayerHealth(GetPlayerHealth() - (totalHurt * VALUES.SPARK_HURT_SCALE))
 	end
 	allSparks = newSparks
@@ -1118,7 +1131,7 @@ function slideAlong(spark, pos, dir, speed, dist, normal, shape, fireball)
 	local impact = math.max(-(x * nx + y * ny + z * nz), 0)
 	x, y, z = x + nx * impact, y + ny * impact, z + nz * impact
 	-- what stops the fire gets pushed by it
-	if fireball.power > 0 and impact > 0 and body ~= nil and body ~= 0 then
+	if not harmless and fireball.power > 0 and impact > 0 and body ~= nil and body ~= 0 then
 		local push = -impact * fireball.power * VALUES.BUDGET_SHOVE
 		ApplyBodyImpulse(body, pos, {nx * push, ny * push, nz * push})
 	end
@@ -1366,7 +1379,7 @@ function impulseTick(dt)
 	local trials = TOOL.impulseTrials.value
 	for e=1, #fireballs do
 		local fireball = fireballs[e]
-		if fireball.impulse ~= 0 then 
+		if fireball.impulse ~= 0 and not harmless then 
 			local center = fireball.center
 			local reach = Vec(radius, radius, radius)
 			-- one query for everything nearby. Only dynamic shapes can be pushed.
@@ -1440,7 +1453,8 @@ function startBlast(bomb)
 		if hit and hitBelow then push = (above - below) * 0.5 end
 		if axis == 1 then pushX = push elseif axis == 2 then pushY = push else pushZ = push end
 	end
-	budgets[bomb.group] = {left = 0, boxed = 0}
+	if not harmless then shoveObjects(bomb, size) end
+	budgets[bomb.group] = {left = 0, boxed = 0, size = size, rebound = 0, pull = 0, x = bomb.position[1], y = bomb.position[2], z = bomb.position[3]}
 	blasts[bomb.group] = {
 		budget = budgets[bomb.group],
 		start = simulationTicks,
@@ -1511,6 +1525,72 @@ function pickBlastDir(blast)
 		if share[middle] < at then lower = middle + 1 else upper = middle end
 	end
 	return lower
+end
+
+-- The wave pushes everything away that's not behind something else
+function shoveObjects(bomb, size)
+	local pos = bomb.position
+	local reach = size * VALUES.BLAST_SHOVE_REACH
+	local corner = Vec(reach, reach, reach)
+	QueryRequire("physical dynamic")
+	local shapes = closestShapes(QueryAabbShapes(VecSub(pos, corner), VecAdd(pos, corner)), pos, 100)
+	local room = {} -- how much more every body can get
+	for i=1, #shapes do
+		local shape = shapes[i]
+		local hit, point = GetShapeClosestPoint(shape, pos)
+		local away = hit and VecSub(point, pos) or nil
+		local distance = away ~= nil and VecLength(away) or reach
+		if distance > 0.1 and distance < reach then
+			local dir = VecScale(away, 1 / distance)
+			QueryRejectShape(bomb.shape)
+			local blocked, _, _, other = QueryRaycast(pos, dir, distance)
+			if not blocked or other == shape then
+				local low, high = GetShapeBounds(shape)
+				local sides = VecSub(high, low)
+				local body = GetShapeBody(shape)
+				-- weaker further away. A surface that's twice as large catches twice as much.
+				local power = VALUES.BLAST_SHOVE * (sides[1] * sides[2] * sides[3]) ^ (2 / 3) * (1 - distance / reach) ^ 2
+				room[body] = room[body] or VALUES.BLAST_SHOVE_SPEED * GetBodyMass(body)
+				power = math.min(power, room[body])
+				room[body] = room[body] - power
+				ApplyBodyImpulse(body, point, VecScale(dir, power))
+			end
+		end
+	end
+end
+
+-- The low pressure behind the wave is where most of the fire is
+function findRebounds()
+	local sums = {}
+	for i=1, #allSparks do
+		local budget, pos = budgets[allSparks[i].group], allSparks[i].pos
+		if budget ~= nil then
+			local sum = sums[budget] or {0, 0, 0, 0, allSparks[i].group}
+			sums[budget] = sum
+			sum[1], sum[2], sum[3], sum[4] = sum[1] + pos[1], sum[2] + pos[2], sum[3] + pos[3], sum[4] + 1
+		end
+	end
+	for budget, sum in pairs(sums) do 
+		budget.x, budget.y, budget.z = sum[1] / sum[4], sum[2] / sum[4], sum[3] / sum[4] 
+		-- it waits for as long as there's pressure that pushes the fire out
+		if getBlast(sum[5]) == nil and budget.rebound < 1 then 
+			budget.rebound = math.min(budget.rebound + (1 - budget.left) / VALUES.REBOUND_TICKS, 1)
+			budget.pull = math.sin(budget.rebound * math.pi)
+		end
+	end
+end
+
+-- The air that rushes back in takes fire and smoke along. Speeds are in units of "perSecond".
+function rebound(group, x, y, z, vx, vy, vz, perSecond, ticks)
+	local budget = budgets[group]
+	if budget == nil or budget.pull < 0.01 then return vx, vy, vz end
+	local size = budget.size * VALUES.REBOUND_SIZE
+	local dx, dy, dz = (budget.x - x) / size, (budget.y - y) / size, (budget.z - z) / size
+	local distance = math.sqrt(dx * dx + dy * dy + dz * dz) -- 1 is the edge
+	local grip = 1 - (1 - math.min(VALUES.REBOUND_GRIP * budget.pull * distance * distance, 1)) ^ ticks
+	local speed = VALUES.REBOUND_SPEED * budget.size / perSecond
+	local inward = speed / math.max(distance, 1)
+	return vx + (dx * inward - vx) * grip, vy + (dy * inward + speed * VALUES.REBOUND_LIFT - vy) * grip, vz + (dz * inward - vz) * grip
 end
 
 -- it takes longer to get out through an opening
@@ -1814,7 +1894,7 @@ function makeFirePuffs(sparks)
 		local spacing = own.ringRadius * 1.6 * (4 / #own.sparks) ^ (1 / 3)
 		if due[i][2] then
 			-- never far from the spark, or the last few sparks would have loose puffs all around them
-			local around = min(spacing * 0.8, VALUES.PUFF_SPREAD) / (1 + spark.drawn)
+			local around = min(spacing * 0.8, VALUES.PUFF_SPREAD)
 			pos = {
 				pos[1] + (random() * 2 - 1) * around, 
 				pos[2] + (random() * 2 - 1) * around, 

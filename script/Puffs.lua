@@ -16,6 +16,8 @@ PUFF_FIRE, PUFF_SMOKE = 1, 2
 smoothPuffs = false
 puffs = {} -- only used when it's smooth
 puffSprites = {{}, {}} -- pictures of fire and of smoke
+aroundRoom = 1 -- lower when there are too many of those
+aroundDrawn = 0
 puffTime = 0
 -- How bright it is around each place: the light of all puffs together, and how much they cover.
 -- A third of the puffs is added each time, so it takes three to know it again.
@@ -64,6 +66,7 @@ function makePuff(kind, group, scale, drawn, pos, velocity, life, startSize, end
 		if #puffs >= VALUES.MAX_SPRITES then return end
 		if kind == PUFF_SMOKE then endColor = smokeColor() end
 		local larger = math.max(kind == PUFF_FIRE and VALUES.SPRITE_FIRE_SIZE or VALUES.SPRITE_SIZE, VALUES.SPRITE_SMALLEST / startSize) * scale
+		local picture = math.random(1, VALUES.SPRITES)
 		puffs[#puffs + 1] = {
 			kind = kind, group = group, scale = scale, drawn = drawn, rough = 0, 
 			x = pos[1], y = pos[2], z = pos[3], 
@@ -73,13 +76,14 @@ function makePuff(kind, group, scale, drawn, pos, velocity, life, startSize, end
 			alpha = alpha * (kind == PUFF_FIRE and VALUES.SPRITE_FIRE_DENSITY or VALUES.SPRITE_SMOKE_DENSITY), 
 			fadeIn = fadeIn, fadeOut = fadeOut, 
 			startColor = startColor, endColor = endColor, startGlow = startGlow, endGlow = endGlow, 
-			sprite = puffSprites[kind][math.random(1, VALUES.SPRITES)], 
+			sprite = puffSprites[kind][picture], picture = picture, 
 			turn = math.random() * math.pi * 2, spin = spin, stretch = drawn, new = true, 
 			flowX = 0, flowY = 0, flowZ = 0, goX = 0, goY = 0, goZ = 0, 
 			wait = 0, steady = 1, -- ticks until the flow is worked out again, and how long that was
 			turning = 0, stretching = 0, 
 			outside = 0.5, lit = 0, 
 			share = 1, glowTurn = #puffs % 3, -- how bright it can be, next to what's around it
+			alone = 0, seed = math.random(1, 1000), -- what the ones around it are like
 			look = math.random(1, 3) -- ticks until it looks for surfaces
 		}
 		return
@@ -184,6 +188,7 @@ function movePuffs()
 					vx, vy, vz = vx * slower, vy * slower, vz * slower
 					puff.lit = puff.lit * 0.97 ^ ticks
 				end
+				vx, vy, vz = rebound(puff.group, puff.x, puff.y, puff.z, vx, vy, vz, 1, ticks)
 				puff.vx, puff.vy, puff.vz = vx, vy, vz
 				-- Turbulence: swirls that never squeeze the gas together (an ABC flow), large ones with 
 				-- smaller ones in them. Puffs that are close together swirl together, so it folds in to 
@@ -247,8 +252,51 @@ function lookAround(puff, reach, bright, cover)
 			end
 		end
 	end
-	if covered <= 0 then return bright end
-	return light / covered
+	if covered <= 0 then return bright, bright * cover end
+	return light / covered, light
+end
+
+-- The color of a flame that burns brighter or dimmer. A dim one is cooler, so it's redder.
+function dimColorOf(red, green, blue, bright, cool)
+	if bright < 1 then
+		local hot = bright ^ VALUES.AROUND_REDDER
+		local most = math.max(red, green, blue) / math.max(cool[1], cool[2], cool[3], 0.01)
+		red, green, blue = cool[1] * most * (1 - hot) + red * hot, cool[2] * most * (1 - hot) + green * hot, cool[3] * most * (1 - hot) + blue * hot
+	end
+	return red * bright, green * bright, blue * bright
+end
+
+-- Draws dimmer and smaller flames around a large one, behind it. Everything that's different about 
+-- them is chosen once, so they stay together like one flame.
+function drawAround(puff, alpha, pos, wide, high, red, green, blue, cool, right, up, back)
+	local seed, count = puff.seed, VALUES.AROUND
+	local turnX, turnY = math.cos(puff.turn), math.sin(puff.turn)
+	alpha = alpha * VALUES.AROUND_SOLID
+	if alpha < 0.01 then return end
+	for i=1, count do
+		local one, two, three = math.sin(seed * 1.7 + i * 2.1), math.sin(seed * 2.9 + i * 4.3), math.sin(seed * 4.1 + i * 1.3)
+		local angle = seed + (i + one * 0.3) * 2 * math.pi / count
+		local out = VALUES.AROUND_FROM * (1 + 0.3 * two)
+		-- in a streak they're further apart along it
+		local along, across = math.cos(angle) * out * wide, math.sin(angle) * out * high
+		local toRight, toUp = turnX * along - turnY * across, turnY * along + turnX * across
+		local turn = puff.turn + VALUES.AROUND_TILT * three
+		if i % 2 == 0 then turn = turn + math.pi end
+		local x, y = math.cos(turn), math.sin(turn)
+		local larger = VALUES.AROUND_SIZE * (1 + 0.25 * three)
+		-- never the same picture as the one in the middle, or the one next to it
+		local picture = (puff.picture - 1 + (i - 1) * 3 % (VALUES.SPRITES - 1) + 1) % VALUES.SPRITES + 1
+		local sprite, solid = puffSprites[PUFF_FIRE][picture], alpha
+		if VALUES.AROUND_BILLOWS > 0 and i % 2 == 1 then
+			sprite, solid = puffSprites[PUFF_SMOKE][picture], alpha * VALUES.AROUND_BILLOWS
+		end
+		local r, g, b = dimColorOf(red, green, blue, math.exp(-VALUES.AROUND_DIM * (1 + 0.4 * two)), cool)
+		aroundDrawn = aroundDrawn + 1
+		DrawSprite(sprite, 
+			Transform(Vec(pos[1] + right[1] * toRight + up[1] * toUp, pos[2] + right[2] * toRight + up[2] * toUp, pos[3] + right[3] * toRight + up[3] * toUp), 
+			QuatAlignXZ(Vec(right[1] * x + up[1] * y, right[2] * x + up[2] * y, right[3] * x + up[3] * y), back)), 
+			wide * larger, high * larger, r, g, b, solid, true, false, false)
+	end
 end
 
 -- Draws the smooth puffs. Steps is how many times they moved since the last time.
@@ -299,6 +347,10 @@ function drawPuffs(steps)
 	local glowing, cool = fireColors[10], fireColors[7]
 	local lone, dimColor, standOut = VALUES.LONE_COOLING, VALUES.DIM_COLOR, VALUES.LONE_BRIGHTER
 	local reach = VALUES.LONE_REACH
+	local largeFrom, largeAll = VALUES.LARGE_FROM, VALUES.LARGE_ALL
+	-- what it would have been without less room for it, decides how much room there is the next time
+	aroundRoom = min(max(aroundRoom * (0.8 + 0.2 * min(VALUES.MAX_AROUND / max(aroundDrawn, 1), 1.5)), 0.05), 1)
+	aroundDrawn = 0
 	glowTurn = (glowTurn + 1) % 3
 	if glowTurn == 0 then
 		glowLight, glowCover = newLight, newCover
@@ -312,7 +364,6 @@ function drawPuffs(steps)
 				local part = puff.age / puff.life
 				local slow = 1 - (1 - part) * (1 - part)
 				local size = puff.startSize + (puff.endSize - puff.startSize) * slow
-				size = size / (1 + puff.drawn)
 				-- never too large on the screen, or it would look like a few big blobs up close
 				local largest = puff.depth * (puff.kind == PUFF_SMOKE and VALUES.LARGEST_SMOKE or VALUES.LARGEST_FLAME)
 				size = size / (1 + (size / largest) ^ 2) ^ 0.5
@@ -352,7 +403,7 @@ function drawPuffs(steps)
 				end
 				puff.turn, puff.stretch = puff.turn + puff.turning * steps, puff.stretch + puff.stretching * steps
 				local drawn = puff.drawn
-				local stretch = 1 + VALUES.STRETCH * (1 - puff.rough + drawn) * puff.stretch
+				local stretch = 1 + VALUES.STRETCH * max(1 - puff.rough - VALUES.STRETCH_ROUND * drawn, VALUES.STRETCH_LEAST) * puff.stretch
 				local x, y = cos(puff.turn), sin(puff.turn)
 				local from, to = puff.startColor, puff.endColor
 				-- smoke stops glowing much sooner than fire does
@@ -373,9 +424,13 @@ function drawPuffs(steps)
 				if puff.glowTurn == glowTurn then
 					local cover = alpha * size * size
 					local bright = fire and light or 0
-					local around = lookAround(puff, reach, bright, cover)
+					local around, all = lookAround(puff, reach, bright, cover)
 					if fire then
 						puff.share = puff.share + (min(around / max(bright, 0.01), 1) - puff.share) * (puff.looked and 0.4 or 1)
+						-- how much of the light there is its own
+						local alone = min(bright * cover * VALUES.AROUND_COMPANY / max(all, 0.0001), 1)
+						puff.alone = puff.alone + (alone - puff.alone) * (puff.looked and 0.3 or 1)
+						-- and how much of the fire and smoke
 						puff.looked = true
 					end
 				end
@@ -390,13 +445,22 @@ function drawPuffs(steps)
 					fromRed, fromGreen, fromBlue = cool[1] + (fromRed - cool[1]) * hot, cool[2] + (fromGreen - cool[2]) * hot, cool[3] + (fromBlue - cool[3]) * hot
 					toRed, toGreen, toBlue = cool[1] + (toRed - cool[1]) * hot, cool[2] + (toGreen - cool[2]) * hot, cool[3] + (toBlue - cool[3]) * hot
 				end
-				DrawSprite(puff.sprite, 
-					Transform(Vec(puff.x + puff.goX * lead, puff.y + puff.goY * lead, puff.z + puff.goZ * lead), QuatAlignXZ(Vec(right[1] * x + up[1] * y, right[2] * x + up[2] * y, right[3] * x + up[3] * y), back)), 
-					size * 2 * stretch, size * 2 / sqrt(stretch), 
-					(fromRed + (toRed - fromRed) * cooled) * light + to[1] * ambient + glowing[1] * lit, 
-					(fromGreen + (toGreen - fromGreen) * cooled) * light + to[2] * ambient + glowing[2] * lit, 
-					(fromBlue + (toBlue - fromBlue) * cooled) * light + to[3] * ambient + glowing[3] * lit, 
-					alpha, true, false, false)
+				local red = (fromRed + (toRed - fromRed) * cooled) * light + to[1] * ambient + glowing[1] * lit
+				local green = (fromGreen + (toGreen - fromGreen) * cooled) * light + to[2] * ambient + glowing[2] * lit
+				local blue = (fromBlue + (toBlue - fromBlue) * cooled) * light + to[3] * ambient + glowing[3] * lit
+				local pos = Vec(puff.x + puff.goX * lead, puff.y + puff.goY * lead, puff.z + puff.goZ * lead)
+				local wide, high = size * 2 * stretch, size * 2 / sqrt(stretch)
+				local around = 0 -- how much there is around it
+				if fire then
+					around = min(max((size / puff.depth - largeFrom) / (largeAll - largeFrom), 0), 1)
+					around = min(max((around * puff.alone - 1 + aroundRoom * 0.8) * 2, 0), 1)
+				end
+				if around > 0 and VALUES.AROUND > 0 then drawAround(puff, alpha * around, pos, wide, high, red, green, blue, cool, right, up, back) end
+				if alpha > 0.01 then
+					DrawSprite(puff.sprite, 
+						Transform(pos, QuatAlignXZ(Vec(right[1] * x + up[1] * y, right[2] * x + up[2] * y, right[3] * x + up[3] * y), back)), 
+						wide, high, red, green, blue, alpha, true, false, false)
+				end
 			end
 		end
 	end

@@ -28,6 +28,8 @@ function draw()
 	if not canInteract(false, true) then return end
 	if editingOptions then drawMenu() end
 	drawLegend()
+	drawTest()
+	drawGridNames()
 end
 
 -------------------------------------------------
@@ -50,6 +52,8 @@ function drawLegend()
 			drawLegendLine(KEY.PLANT_MODE, "Change how to plant")
 			drawLegendLine(KEY.DETONATE_MODE, "Change how to detonate")
 			drawLegendLine(KEY.SMOOTH, "Smoke: "..(smoothPuffs and "Smooth" or "Particles"))
+			drawLegendLine(KEY.TEST, "Test series: choose the place, start, stop")
+			drawLegendLine(KEY.GRID, "Test grid: show and hide")
 			drawLegendLine(KEY.CLEAR, "Clear all bombs and fire")
 		UiPop()
 		UiPush()
