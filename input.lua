@@ -91,10 +91,6 @@ function handleInput(dt)
 			setGravityMode(gravityMode % #GRAVITY_MODES + 1)
 		end
 
-		if InputPressed(KEY.NEXT_PRESET.key) then
-			loadNextPreset()
-		end
-
 		if InputPressed(KEY.PLANT_MODE.key) then
 			setPlantMode(plantMode % #PLANT_MODES + 1)
 		end

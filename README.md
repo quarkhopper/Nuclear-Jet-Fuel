@@ -6,10 +6,9 @@ Everything you see comes from that. Nothing in the code knows about mushrooms, w
 ## How to use it
 | Key | |
 |---|---|
+| O | Open the menu |
 | LMB | Plant a bomb |
 | X | Detonate |
-| O | Open the menu |
-| C | Next preset |
 | M | Change how to plant: stick it to a surface, drop it in front of you, or turn an object into a bomb |
 | B | Change how to detonate: all or one, oldest or newest first |
 | N | Zero G mode, on and off |

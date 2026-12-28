@@ -35,7 +35,6 @@ end
 
 function tick(dt)
 	handleInput(dt)
-	presetFlash = math.max(presetFlash - dt, 0)
 	scanBrokenTick()
 	waveTick(dt)
 	detonationTick(dt)

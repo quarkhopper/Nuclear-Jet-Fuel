@@ -38,13 +38,12 @@ KEY = {}
 KEY.PLANT = setup_keybind("Plant a bomb", "plant", "LMB")
 KEY.DETONATE = setup_keybind("Detonate", "detonate", "X")
 KEY.OPTIONS = setup_keybind("Open the menu", "options", "O")
-KEY.NEXT_PRESET = setup_keybind("Next preset", "next_preset", "C")
 KEY.PLANT_MODE = setup_keybind("Change how to plant", "plant_mode", "M")
 KEY.DETONATE_MODE = setup_keybind("Change how to detonate", "detonate_mode", "B")
 KEY.ZERO_G = setup_keybind("Zero G mode: on and off", "zero_g", "N")
 KEY.CLEAR = setup_keybind("Clear all bombs and fire", "clear", "V")
 
-keybind_options = {KEY.PLANT, KEY.DETONATE, KEY.OPTIONS, KEY.NEXT_PRESET, KEY.PLANT_MODE, KEY.DETONATE_MODE, KEY.ZERO_G, KEY.CLEAR}
+keybind_options = {KEY.OPTIONS, KEY.PLANT, KEY.DETONATE, KEY.PLANT_MODE, KEY.DETONATE_MODE, KEY.ZERO_G, KEY.CLEAR}
 
 function reset_keybinds()
 	for i = 1, #keybind_options do

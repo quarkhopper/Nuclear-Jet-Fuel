@@ -59,7 +59,6 @@ activePreset = SUGGESTED_PRESETS[1]
 
 userPresets = {} -- cached from the registry
 presetMessage = ""
-presetFlash = 0 -- seconds left to show the name of the preset big
 
 function presetKey(id, part)
 	return REG.PREFIX_TOOL_PRESETS..REG.DELIM..id..REG.DELIM..part
@@ -126,21 +125,6 @@ function loadPreset(preset)
 	TOOL = apply_saved_options(presetOptions(preset), GetString(editsKey(preset)))
 	SetString(REG.TOOL_ACTIVE_PRESET, preset.id)
 	presetMessage = "Loaded "..preset.name
-end
-
--- the next preset in the list, starting over at the end
-function loadNextPreset()
-	local all = {}
-	local current = 0
-	for i = 1, #SUGGESTED_PRESETS do table.insert(all, SUGGESTED_PRESETS[i]) end
-	for i = 1, #userPresets do
-		if userPresets[i].usable then table.insert(all, userPresets[i]) end
-	end
-	for i = 1, #all do
-		if all[i].id == activePreset.id then current = i end
-	end
-	loadPreset(all[current % #all + 1])
-	presetFlash = 2
 end
 
 function loadPresetById(id)
