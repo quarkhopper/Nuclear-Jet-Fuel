@@ -5,7 +5,7 @@
 -- values from Air.lua. It doesn't use the presets yet. What's being tested is shown on the screen, so it's 
 -- also in a video. Nothing breaks, burns or gets pushed, so the place stays the same.
 TEST_SERIES = {
-	{name = "Faster still air", values = {}}
+	{name = "Faster bits, calmer end", values = {}}
 }
 -- For a blind test: which of them comes when, in each round. Only the number is shown. Without 
 -- it they come in the order above, with their names.

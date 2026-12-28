@@ -10,6 +10,9 @@ AIR = {
 	CELL = 1, -- meters
 	WIDE = 49, HIGH = 53, -- the most cells there can be, only the ones around the fire are used
 	STILL = 4, -- m/s, slower than that nothing happens to cold air
+	BUSY = 5, -- m/s, only the air around what's hot or faster than this is worked out
+	MARGIN = 3, -- cells around that
+	CALM = 0.3, -- how much faster the air slows down each second, after LATE
 	EDGE = 20, -- the fastest that air goes there, m/s
 	BELOW = 14, -- how many of them are below the explosion
 	STEP = 1 / 30, -- seconds
@@ -28,8 +31,11 @@ AIR = {
 	LIFT = 30, -- how hard hot air rises
 	SHINE = 0.9, -- heat lost by glowing, a lot when it's hot
 	COOLING = 0.15, -- and the rest
+	LATE = 1.5, -- seconds, from then on it cools faster and faster, or trapped fire would burn on and on
+	LATE_COOLING = 0.6, -- by this much more each second
 	WALLS = 0.03, -- heat that each side of a cell loses to a wall
 	SWIRL = 0.2, -- mixing by swirls that are smaller than a cell
+	TURNS = 32, -- different ways to turn a picture
 	SMOKE_LIFE = 2.6 -- seconds
 }
 AIR_BLOCK = 4 -- the used part of the grid grows by this many cells
@@ -60,10 +66,13 @@ function createAir(pos)
 		swirl = airList(size, 0), growth = airList(size, 0), fuel = airList(size, 0), burnt = airList(size, 0), 
 		u2 = airList(size, 0), v2 = airList(size, 0), w2 = airList(size, 0), heat2 = airList(size, 0), oxygen2 = airList(size, 1), 
 		bits = {}, blocks = {}, source = {}, 
+		-- for each row of cells, the part where something happens, and the part that's worked out
+		busyFrom = {}, busyTo = {}, from = {}, to = {}, innerFrom = {}, innerTo = {}, 
 		-- the part of the grid that's in use, as far to all sides. If not, it would blow to the nearest one.
 		x0 = mid - 12, x1 = mid + 12, y0 = midY - 13, y1 = midY + 11, z0 = mid - 12, z1 = mid + 12
 	}
 	findAirWalls()
+	chooseAirRows()
 
 	-- the gas comes out of a small ball
 	local radius = 0.6 + 0.05 * AIR.FUEL ^ (1 / 3)
@@ -95,11 +104,8 @@ function createAir(pos)
 			start = AIR.RELEASE * #air.bits / AIR.BITS, 
 			fuel = 1, heat = 1, age = 0, 
 			picture = math.random(VALUES.SPRITES), size = 0.8 + 0.45 * math.random(), 
-			turnX = 0, turnY = 0
+			turn = math.random(AIR.TURNS)
 		}
-		local bit = air.bits[#air.bits]
-		local turn = math.random() * math.pi * 2
-		bit.turnX, bit.turnY = math.cos(turn), math.sin(turn)
 	end
 end
 
@@ -167,13 +173,79 @@ function stepAir()
 	if a.highY > a.y1 - 3 and a.y1 <= AIR.HIGH - block then a.y1 = a.y1 + block end
 	if a.highZ > a.z1 - 3 and a.z1 <= AIR.WIDE - block then a.z1 = a.z1 + block end
 	if before ~= a.x0 + a.x1 * 100 + a.y0 * 1e4 + a.y1 * 1e6 + (a.z0 + a.z1 * 100) * 1e8 then findAirWalls() end
+	chooseAirRows()
+end
+
+-- Most of the air does nothing. For each row, finds the part around where something happens, and 
+-- forgets about the rest: that's air at rest.
+function chooseAirRows()
+	local a = air
+	local min, max = math.min, math.max
+	local wide, high, layer, margin = AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH, AIR.MARGIN
+	local x0, x1, y0, y1, z0, z1 = a.x0, a.x1, a.y0, a.y1, a.z0, a.z1
+	local from, to = a.busyFrom, a.busyTo
+	-- the explosion itself
+	if a.time < AIR.RELEASE then
+		local mid, midY, size = (wide + 1) / 2, AIR.BELOW, 3
+		for z=mid - size, mid + size do for y=midY - size, midY + size do
+			local n = (z - 1) * high + y
+			from[n], to[n] = min(from[n] or wide, mid - size), max(to[n] or 0, mid + size)
+		end end
+	end
+	-- wider to all sides, first in one direction and then in the other
+	for direction=1, 2 do
+		local skip = direction == 1 and 1 or high
+		local newFrom, newTo = {}, {}
+		for z=z0, z1 do for y=y0, y1 do
+			local n = (z - 1) * high + y
+			local at, first, last = y, y0, y1
+			if direction == 2 then at, first, last = z, z0, z1 end
+			local low, top = wide, 0
+			for k=max(-margin, first - at), min(margin, last - at) do
+				local other = n + k * skip
+				if from[other] ~= nil then low, top = min(low, from[other]), max(top, to[other]) end
+			end
+			if top > 0 then newFrom[n], newTo[n] = low, top end
+		end end
+		from, to = newFrom, newTo
+	end
+	for z=z0, z1 do for y=y0, y1 do
+		local n, row = (z - 1) * high + y, (y - 1) * wide + (z - 1) * layer
+		if from[n] == nil then
+			from[n], to[n] = 1, 0
+		else
+			from[n], to[n] = max(from[n] - margin, x0), min(to[n] + margin, x1)
+		end
+		for x=a.from[n] or 1, a.to[n] or 0 do
+			if x < from[n] or x > to[n] then
+				local i = row + x
+				a.u[i], a.v[i], a.w[i], a.u2[i], a.v2[i], a.w2[i], a.midU[i], a.midV[i], a.midW[i] = 0, 0, 0, 0, 0, 0, 0, 0, 0
+				a.pressure[i], a.heat[i], a.heat2[i], a.growth[i], a.swirl[i], a.oxygen2[i] = 0, 0, 0, 0, 0, a.oxygen[i]
+			end
+		end
+	end end
+	a.from, a.to = from, to
+	a.cells = 0
+	-- the cells that have a neighbor on all sides
+	for z=z0, z1 do for y=y0, y1 do
+		local n = (z - 1) * high + y
+		a.cells = a.cells + max(to[n] - from[n] + 1, 0)
+		if z == z0 or z == z1 or y == y0 or y == y1 then
+			a.innerFrom[n], a.innerTo[n] = 1, 0
+		else
+			a.innerFrom[n] = max(from[n] + 1, from[n - 1], from[n + 1], from[n - high], from[n + high])
+			a.innerTo[n] = min(to[n] - 1, to[n - 1], to[n + 1], to[n - high], to[n + high])
+		end
+	end end
+	a.busyFrom, a.busyTo = {}, {}
 end
 
 -- Fuel burns where it's hot, as far as there's oxygen for it. 
 function burnAir(step)
 	local a = air
 	local exp = math.exp
-	local cell, wide, layer = AIR.CELL, AIR.WIDE, AIR.WIDE * AIR.HIGH
+	local cell, wide, high, layer = AIR.CELL, AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH
+	local from, to, innerFrom, innerTo = a.from, a.to, a.innerFrom, a.innerTo
 	local heat, oxygen, fuel, burnt, growth = a.heat, a.oxygen, a.fuel, a.burnt, a.growth
 	local walls, around, toWalls = a.walls, a.around, AIR.WALLS * step
 	local volume = cell ^ 3
@@ -183,10 +255,10 @@ function burnAir(step)
 		local index = bits[i].index
 		if index ~= nil then fuel[index] = fuel[index] + bits[i].fuel * each end
 	end
-	local shine, cooling, ignite, burn, hottest = AIR.SHINE * step, AIR.COOLING * step, AIR.IGNITE * math.min(a.time / AIR.BLAST, 1), AIR.BURN * step, AIR.HEAT
+	local shine, cooling, ignite, burn, hottest = AIR.SHINE * step, (AIR.COOLING + AIR.LATE_COOLING * math.max(a.time - AIR.LATE, 0)) * step, AIR.IGNITE * math.min(a.time / AIR.BLAST, 1), AIR.BURN * step, AIR.HEAT
 	for z=a.z0, a.z1 do for y=a.y0, a.y1 do
-		local row = (y - 1) * wide + (z - 1) * layer
-		for i=row + a.x0, row + a.x1 do
+		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
+		for i=row + from[n], row + to[n] do
 			local now = heat[i]
 			if now > 0.001 then
 				local loss = (shine * now * now + cooling) * now
@@ -235,14 +307,16 @@ end
 -- Hot air rises. What's squeezed pushes in all directions, as far as the walls let it.
 function pushAir(step)
 	local a = air
-	local cell, wide, layer = AIR.CELL, AIR.WIDE, AIR.WIDE * AIR.HIGH
+	local max = math.max
+	local cell, wide, high, layer = AIR.CELL, AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH
+	local from, to, innerFrom, innerTo = a.from, a.to, a.innerFrom, a.innerTo
 	local u, v, w, pressure, heat, growth = a.u, a.v, a.w, a.pressure, a.heat, a.growth
 	local openX, openY, openZ, share, walls = a.openX, a.openY, a.openZ, a.share, a.walls
 	local x0, x1, y0, y1, z0, z1 = a.x0 + 1, a.x1 - 1, a.y0 + 1, a.y1 - 1, a.z0 + 1, a.z1 - 1
 	local lift = AIR.LIFT * step / 2
 	for z=z0, z1 do for y=y0, y1 + 1 do
-		local row = (y - 1) * wide + (z - 1) * layer
-		for i=row + x0, row + x1 do
+		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
+		for i=row + from[n], row + to[n] do
 			local hot = heat[i] + heat[i - wide]
 			if hot > 0.001 then v[i] = v[i] + lift * hot end
 		end
@@ -252,17 +326,17 @@ function pushAir(step)
 	local scale = cell / step
 	local target = growth -- it's not needed after this
 	for z=z0, z1 do for y=y0, y1 do
-		local row = (y - 1) * wide + (z - 1) * layer
-		for i=row + x0, row + x1 do
+		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
+		for i=row + innerFrom[n], row + innerTo[n] do
 			local out = u[i + 1] - u[i] + v[i + wide] - v[i] + w[i + layer] - w[i]
 			target[i] = (out - growth[i] * cell) * scale - squeeze * pressure[i]
 		end
 	end end
 	for round=1, AIR.ROUNDS * 2 do
 		for z=z0, z1 do for y=y0, y1 do
-			local row = (y - 1) * wide + (z - 1) * layer
+			local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
 			-- half of them each time, like the squares of a chessboard
-			for i=row + x0 + (x0 + y + z + round) % 2, row + x1, 2 do
+			for i=row + innerFrom[n] + (innerFrom[n] + y + z + round) % 2, row + innerTo[n], 2 do
 				local now = pressure[i]
 				if walls[i] then
 					pressure[i] = now + 1.6 * ((openX[i] * pressure[i - 1] + openX[i + 1] * pressure[i + 1] + openY[i] * pressure[i - wide] + openY[i + wide] * pressure[i + wide]
@@ -275,8 +349,8 @@ function pushAir(step)
 	end
 	local push = step / cell
 	for z=z0, z1 + 1 do for y=y0, y1 + 1 do
-		local row = (y - 1) * wide + (z - 1) * layer
-		for i=row + x0, row + x1 + 1 do
+		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
+		for i=row + max(from[n], x0), row + to[n] do
 			local here = pressure[i]
 			if walls[i] then
 				u[i] = openX[i] > 0 and u[i] - push * openX[i] * (here - pressure[i - 1]) or 0
@@ -295,27 +369,30 @@ end
 function stirAir(step)
 	local a = air
 	local sqrt, abs, still = math.sqrt, math.abs, AIR.STILL
-	local cell, wide, layer = AIR.CELL, AIR.WIDE, AIR.WIDE * AIR.HIGH
+	local busy, busyFrom, busyTo = AIR.BUSY ^ 2, a.busyFrom, a.busyTo
+	local cell, wide, high, layer = AIR.CELL, AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH
+	local from, to, innerFrom, innerTo = a.from, a.to, a.innerFrom, a.innerTo
 	local u, v, w, heat, oxygen = a.u, a.v, a.w, a.heat, a.oxygen
 	local u2, v2, w2, heat2, oxygen2 = a.u2, a.v2, a.w2, a.heat2, a.oxygen2
 	local midU, midV, midW, swirl = a.midU, a.midV, a.midW, a.swirl
 	local openX, openY, openZ, walls = a.openX, a.openY, a.openZ, a.walls
 	local lowX, lowY, lowZ, highX, highY, highZ = 1e9, 1e9, 1e9, 0, 0, 0
 	for z=a.z0, a.z1 do for y=a.y0, a.y1 do
-		local row = (y - 1) * wide + (z - 1) * layer
+		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
 		local first, last = nil, nil
-		for i=row + a.x0, row + a.x1 do
+		for i=row + from[n], row + to[n] do
 			local x, y, z = u[i], v[i], w[i]
 			if i < row + a.x1 then x = (x + u[i + 1]) / 2 end
 			if v[i + wide] then y = (y + v[i + wide]) / 2 end
 			if w[i + layer] then z = (z + w[i + layer]) / 2 end
 			midU[i], midV[i], midW[i] = x, y, z
-			if heat[i] > 0.03 or x * x + y * y + z * z > 25 then
+			if heat[i] > 0.03 or x * x + y * y + z * z > busy then
 				first = first or i
 				last = i
 			end
 		end
 		if first then
+			busyFrom[n], busyTo[n] = first - row, last - row
 			if first - row < lowX then lowX = first - row end
 			if last - row > highX then highX = last - row end
 			if y < lowY then lowY = y end
@@ -330,8 +407,8 @@ function stirAir(step)
 	local strength, most = AIR.SWIRL ^ 2 * step / (2 * cell), 0.12
 	local x0, x1, y0, y1, z0, z1 = a.x0 + 1, a.x1 - 1, a.y0 + 1, a.y1 - 1, a.z0 + 1, a.z1 - 1
 	for z=z0, z1 do for y=y0, y1 do
-		local row = (y - 1) * wide + (z - 1) * layer
-		for i=row + x0, row + x1 do
+		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
+		for i=row + innerFrom[n], row + innerTo[n] do
 			if heat[i] < 0.01 and abs(midU[i]) + abs(midV[i]) + abs(midW[i]) < still then
 				swirl[i] = 0
 			else
@@ -353,11 +430,11 @@ function stirAir(step)
 		end
 	end end
 	for z=a.z0, a.z1 do for y=a.y0, a.y1 do
-		local row = (y - 1) * wide + (z - 1) * layer
+		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
 		local edge = z < z0 or z > z1 or y < y0 or y > y1
-		for i=row + a.x0, row + a.x1 do
+		for i=row + from[n], row + to[n] do
 			local here = swirl[i]
-			if edge or here < 0.002 or i < row + x0 or i > row + x1 then
+			if edge or here < 0.002 or i < row + innerFrom[n] or i > row + innerTo[n] then
 				u2[i], v2[i], w2[i], heat2[i], oxygen2[i] = u[i], v[i], w[i], heat[i], oxygen[i]
 			else
 				local l, r, d, t, b, f = i - 1, i + 1, i - wide, i + wide, i - layer, i + layer
@@ -387,8 +464,9 @@ end
 -- there now came from. It can't have come through a wall.
 function carryAir(step)
 	local a = air
-	local floor, abs = math.floor, math.abs
-	local wide, layer = AIR.WIDE, AIR.WIDE * AIR.HIGH
+	local floor, abs, min, max = math.floor, math.abs, math.min, math.max
+	local wide, high, layer = AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH
+	local from, to = a.from, a.to
 	local u, v, w, heat, oxygen = a.u, a.v, a.w, a.heat, a.oxygen
 	local u2, v2, w2, heat2, oxygen2 = a.u2, a.v2, a.w2, a.heat2, a.oxygen2
 	local midU, midV, midW = a.midU, a.midV, a.midW
@@ -398,7 +476,7 @@ function carryAir(step)
 	local still = AIR.STILL * step / AIR.CELL
 	for z=z0, z1 do for y=y0, y1 do
 		local row = (y - 1) * wide + (z - 1) * layer
-		for x=x0, x1 do
+		for x=from[(z - 1) * high + y], to[(z - 1) * high + y] do
 			local i = row + x
 			local fx, fy, fz = midU[i] * scale, midV[i] * scale, midW[i] * scale
 			local moved = abs(fx) + abs(fy) + abs(fz)
@@ -450,14 +528,15 @@ function carryAir(step)
 			end
 		end
 	end end
+	local limit, calm = AIR.EDGE, 1 - AIR.CALM * max(a.time - AIR.LATE, 0) * step
 	-- the speeds were for the middle of the cells, what's stored is for the sides
 	for z=z1, z0 + 1, -1 do for y=y1, y0 + 1, -1 do
 		local row = (y - 1) * wide + (z - 1) * layer
-		for i=row + x1, row + x0 + 1, -1 do
+		for i=row + to[(z - 1) * high + y], row + max(from[(z - 1) * high + y], x0 + 1), -1 do
 			local du, dv, dw = u2[i], v2[i], w2[i]
-			u2[i] = openX[i] > 0 and u[i] + (du + u2[i - 1]) / 2 or 0
-			v2[i] = openY[i] > 0 and v[i] + (dv + v2[i - wide]) / 2 or 0
-			w2[i] = openZ[i] > 0 and w[i] + (dw + w2[i - layer]) / 2 or 0
+			u2[i] = openX[i] > 0 and (u[i] + (du + u2[i - 1]) / 2) * calm or 0
+			v2[i] = openY[i] > 0 and (v[i] + (dv + v2[i - wide]) / 2) * calm or 0
+			w2[i] = openZ[i] > 0 and (w[i] + (dw + w2[i - layer]) / 2) * calm or 0
 		end
 	end end
 	for z=z0, z1 do for y=y0, y1 do
@@ -465,7 +544,6 @@ function carryAir(step)
 		for i=row + x0, (z == z0 or y == y0) and row + x1 or row + x0 do u2[i], v2[i], w2[i] = 0, 0, 0 end
 	end end
 	-- not too fast at the edges, there's no air behind them to hold it back
-	local min, max, limit = math.min, math.max, AIR.EDGE
 	for z=z0, z1 do for y=y0, y1 do
 		local row = (y - 1) * wide + (z - 1) * layer
 		local skip = 1
@@ -492,25 +570,35 @@ function sampleAir(x, y, z)
 	local cx, cy, cz = floor(x), floor(y), floor(z)
 	local fx, fy, fz = x - cx, y - cy, z - cz
 	local j = cx + (cy - 1) * wide + (cz - 1) * layer
-	local u, v, w, h, total = 0, 0, 0, 0, 0
-	for k=0, 7 do
-		local i, part = j, 1
-		if k % 2 == 1 then i, part = i + 1, fx else part = 1 - fx end
-		if k % 4 > 1 then i, part = i + wide, part * fy else part = part * (1 - fy) end
-		if k > 3 then i, part = i + layer, part * fz else part = part * (1 - fz) end
-		if share[i] > 0 then
-			u, v, w, h, total = u + midU[i] * part, v + midV[i] * part, w + midW[i] * part, h + heat[i] * part, total + part
-		end
+	local k, back = j + layer, 1 - fz
+	local a0, a1, a2, a3 = (1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy
+	local b0, b1, b2, b3 = a0 * fz, a1 * fz, a2 * fz, a3 * fz
+	a0, a1, a2, a3 = a0 * back, a1 * back, a2 * back, a3 * back
+	local j1, j2, j3, k1, k2, k3 = j + 1, j + wide, j + wide + 1, k + 1, k + wide, k + wide + 1
+	local total = 1
+	if a.walls[j] then
+		if share[j] == 0 then a0 = 0 end
+		if share[j1] == 0 then a1 = 0 end
+		if share[j2] == 0 then a2 = 0 end
+		if share[j3] == 0 then a3 = 0 end
+		if share[k] == 0 then b0 = 0 end
+		if share[k1] == 0 then b1 = 0 end
+		if share[k2] == 0 then b2 = 0 end
+		if share[k3] == 0 then b3 = 0 end
+		total = a0 + a1 + a2 + a3 + b0 + b1 + b2 + b3
+		if total < 0.001 then return 0, 0, 0, 0 end
 	end
-	if total < 0.001 then return 0, 0, 0, 0 end
-	return u / total, v / total, w / total, h / total
+	return (midU[j] * a0 + midU[j1] * a1 + midU[j2] * a2 + midU[j3] * a3 + midU[k] * b0 + midU[k1] * b1 + midU[k2] * b2 + midU[k3] * b3) / total, 
+		(midV[j] * a0 + midV[j1] * a1 + midV[j2] * a2 + midV[j3] * a3 + midV[k] * b0 + midV[k1] * b1 + midV[k2] * b2 + midV[k3] * b3) / total, 
+		(midW[j] * a0 + midW[j1] * a1 + midW[j2] * a2 + midW[j3] * a3 + midW[k] * b0 + midW[k1] * b1 + midW[k2] * b2 + midW[k3] * b3) / total, 
+		(heat[j] * a0 + heat[j1] * a1 + heat[j2] * a2 + heat[j3] * a3 + heat[k] * b0 + heat[k1] * b1 + heat[k2] * b2 + heat[k3] * b3) / total
 end
 
 -- The bits of fuel go where the air goes. When the fuel is gone they're still there as smoke.
 function moveAirBits(step)
 	local a = air
 	local sqrt, random, floor, min = math.sqrt, math.random, math.floor, math.min
-	local cell, wide, layer = AIR.CELL, AIR.WIDE, AIR.WIDE * AIR.HIGH
+	local cell, wide, high, layer = AIR.CELL, AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH
 	local x0, x1, y0, y1, z0, z1 = a.x0 + 1, a.x1 - 1, a.y0 + 1, a.y1 - 1, a.z0 + 1, a.z1 - 1
 	local kept = {}
 	for n=1, #a.bits do
@@ -521,23 +609,33 @@ function moveAirBits(step)
 			while left > 0 do
 				local x, y, z = (bit.x - a.x) / cell, (bit.y - a.y) / cell, (bit.z - a.z) / cell
 				local time, u, v, w = left, bit.vx * 0.95, bit.vy * 0.95, bit.vz * 0.95
-				if x > x0 and x < x1 and y > y0 and y < y1 and z > z0 and z < z1 then
-					u, v, w = sampleAir(x, y, z)
+				local n = (floor(z + 0.5) - 1) * high + floor(y + 0.5)
+				if x > x0 and x < x1 and y > y0 and y < y1 and z > z0 and z < z1 and x > a.from[n] and x < a.to[n] then
+					local i = floor(x + 0.5) + (floor(y + 0.5) - 1) * wide + (floor(z + 0.5) - 1) * layer
+					u, v, w = a.midU[i], a.midV[i], a.midW[i]
 					-- a cell at a time. Where it's fast here, it doesn't have to be fast further on
 					parts = parts + 1
 					if parts < 12 then time = min(left, cell / sqrt(u * u + v * v + w * w + 0.01)) end
 					local half = time / cell / 2
 					u, v, w, bit.heat = sampleAir(x + u * half, y + v * half, z + w * half)
-					local i = floor(x + 0.5) + (floor(y + 0.5) - 1) * wide + (floor(z + 0.5) - 1) * layer
 					if spreadX == nil then
 						local spread = sqrt(6 * a.swirl[i]) * cell / step
 						spreadX, spreadY, spreadZ = spread * (random() * 2 - 1), spread * (random() * 2 - 1), spread * (random() * 2 - 1)
 					end
+					-- it can be faster there than it was here
+					if parts < 12 then time = min(time, cell / sqrt(u * u + v * v + w * w + 0.01)) end
 					u, v, w = u + spreadX, v + spreadY, w + spreadZ
-					if a.walls[i] then u, v, w = slideAirBit(bit, u, v, w, time) end
+					if a.walls[i] then
+						-- only when there's something in this cell or the one it goes to
+						local go = time / cell
+						local to = floor(x + u * go + 0.5) + (floor(y + v * go + 0.5) - 1) * wide + (floor(z + w * go + 0.5) - 1) * layer
+						if a.around[i] < 6 or a.around[to] ~= 6 then u, v, w = slideAirBit(bit, u, v, w, time) end
+					end
 				else
-					-- out of the grid, all it can do is slow down
+					-- out in the air that's at rest, all it can do is slow down
 					bit.heat = bit.heat * 0.9
+					local i = floor(x + 0.5) + (floor(y + 0.5) - 1) * wide + (floor(z + 0.5) - 1) * layer
+					if a.walls[i] then u, v, w = slideAirBit(bit, u, v, w, time) end
 				end
 				bit.x, bit.y, bit.z = bit.x + u * time, bit.y + v * time, bit.z + w * time
 				left = left - time
@@ -619,6 +717,15 @@ function drawAir()
 			list[#list + 1] = bit
 		end
 	end
+	local turns = {}
+	for i=1, AIR.TURNS do
+		local tx, ty = math.cos(i / AIR.TURNS * math.pi * 2), math.sin(i / AIR.TURNS * math.pi * 2)
+		turns[i] = QuatAlignXZ(Vec(right[1] * tx + up[1] * ty, right[2] * tx + up[2] * ty, right[3] * tx + up[3] * ty), back)
+	end
+	local pos = Vec()
+	local place = Transform(pos, turns[1])
+	pos = place.pos
+	local fires, smokes = puffSprites[PUFF_FIRE], puffSprites[PUFF_SMOKE]
 	local cells, lights = {}, {}
 	for l=1, count do
 		local list = layers[l]
@@ -632,8 +739,8 @@ function drawAir()
 				local bright = hot ^ 2.4 * 4.6
 				size, alpha = 1.7 + 1.1 * (1 - hot), 0.42
 				r, g, b = bright * (0.75 + 0.25 * hot) + 0.12, bright * (0.16 + 0.36 * hot), bright * (0.02 + 0.13 * hot * hot)
-				picture = puffSprites[PUFF_FIRE][bit.picture]
-				local key = cellKey(x, y, z, 5)
+				picture = fires[bit.picture]
+				local key = floor(x / 5) + floor(y / 5) * 1000 + floor(z / 5) * 1000000
 				local light = cells[key]
 				if light == nil then
 					light = {x = 0, y = 0, z = 0, count = 0, power = 0}
@@ -645,16 +752,14 @@ function drawAir()
 				-- fuel that couldn't burn makes it thicker
 				size, alpha = 2.5 + 1.1 * bit.age, (0.28 + 0.2 * bit.fuel) * (1 - bit.age / AIR.SMOKE_LIFE)
 				r, g, b = 0.035, 0.033, 0.036
-				picture = puffSprites[PUFF_SMOKE][bit.picture]
+				picture = smokes[bit.picture]
 			end
 			size = size * bit.size
 			-- one that's right in front of the eyes would hide everything
 			alpha = alpha * born * min(bit.depth / (size * 2), 1)
 			if alpha > 0.01 then
-				local tx, ty = bit.turnX, bit.turnY
-				DrawSprite(picture, 
-					Transform(Vec(x, y, z), QuatAlignXZ(Vec(right[1] * tx + up[1] * ty, right[2] * tx + up[2] * ty, right[3] * tx + up[3] * ty), back)), 
-					size, size, r, g, b, alpha, true, false, false)
+				pos[1], pos[2], pos[3], place.rot = x, y, z, turns[bit.turn]
+				DrawSprite(picture, place, size, size, r, g, b, alpha, true, false, false)
 			end
 		end
 	end
@@ -669,5 +774,5 @@ end
 function airWork()
 	if air == nil then return "" end
 	local a = air
-	return string.format("%.1f fps, %.0f ms per step     %.2f s     %d cells     %d bits", GetFps(), a.took / math.max(a.steps, 1) * 1000, a.time, (a.x1 - a.x0 + 1) * (a.y1 - a.y0 + 1) * (a.z1 - a.z0 + 1), #a.bits)
+	return string.format("%.1f fps, %.0f ms per step     %.2f s     %d cells     %d bits", GetFps(), a.took / math.max(a.steps, 1) * 1000, a.time, a.cells, #a.bits)
 end
