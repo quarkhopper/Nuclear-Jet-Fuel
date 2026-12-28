@@ -155,6 +155,7 @@ function createAir(pos, below)
 	-- where cell 0, 0, 0 would be. The explosion is in the middle cell.
 	a.x, a.y, a.z = middle[1] - mid * AIR.CELL, middle[2] - midY * AIR.CELL, middle[3] - mid * AIR.CELL
 	a.time, a.last, a.ahead, a.steps, a.burning, a.most = 0, 0, 0, 0, 0, 0
+	a.hurry = 1 -- how much faster than normal its smoke goes away
 	a.midY, a.cell = midY, AIR.CELL
 	a.bits, a.blocks, a.sources, a.values = {}, {}, {}, {}
 	-- blocks with walls, and the ones where they changed
@@ -232,7 +233,7 @@ function explodeAir(pos, amount, values, look, others)
 	values.CELL = a.cell
 	a.values = values
 	useAir(a)
-	a.last = a.time
+	a.last, a.hurry = a.time, 1
 	local cell, wide, high = AIR.CELL, AIR.WIDE, AIR.HIGH
 	-- the gas comes out of a small ball
 	local radius = 0.6 + 0.05 * amount ^ (1 / 3)
@@ -880,7 +881,7 @@ function moveAirBits(step)
 			if x >= a.x0 and x <= a.x1 and y >= a.y0 and y <= a.y1 and z >= a.z0 and z <= a.z1 then
 				bit.index = x + (y - 1) * wide + (z - 1) * layer
 			end
-			if bit.heat > 0.2 then burning = burning + 1 elseif a.time - bit.began > AIR.FLASH then bit.age = bit.age + step end
+			if bit.heat > 0.2 then burning = burning + 1 elseif a.time - bit.began > AIR.FLASH then bit.age = bit.age + step * a.hurry end
 		end
 		if bit.age < AIR.SMOKE_LIFE then kept[#kept + 1] = bit end
 	end
@@ -921,11 +922,14 @@ function airTick(dt)
 	useAir(nil)
 end
 
--- how many bits are on fire
-function airBurning()
-	local count = 0
-	for i=1, #airs do count = count + airs[i].burning end
-	return count
+-- When there can't be more explosions, the smoke of the one with the least fire goes away faster
+function makeAirRoom()
+	if #airs < AIR.MOST then return end
+	local least = airs[1]
+	for i=2, #airs do
+		if airs[i].burning < least.burning then least = airs[i] end
+	end
+	least.hurry = 5
 end
 
 -- Colors for fire from cool to hot, and for smoke, as HSV. The hue goes a bit further to yellow when it's

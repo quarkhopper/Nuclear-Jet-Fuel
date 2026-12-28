@@ -1,18 +1,20 @@
 #include "Defs.lua"
 #include "Utils.lua"
 #include "HSVRGB.lua"
+#include "OptionSet.lua"
 #include "Air.lua"
 
 -- sounds used. Don't ask about the toilet.
 boomSound = LoadSound("MOD/snd/toiletBoom.ogg")
 rumbleSound = LoadSound("MOD/snd/rumble.ogg")
 
-DETONATION_GAP = 20 -- ticks, the least between bombs that wait for each other
-
 bombs = {} -- any shape that can explode
 toDetonate = {} -- the ones that go off when it's their turn
-mostBurning = 0 -- the most bits of fuel that were on fire since the last detonation
-ticksSinceDetonation = 0
+sinceDetonation = 1000 -- seconds
+-- Seconds between two bombs, the same for all presets. It's an option so the menu can show it like the others.
+bombSpacing = create_mode_option(option_type.numeric, 0, "spacing", "Seconds between bombs (0 = all together)")
+OPTION_RANGES.spacing = {0, 20, 1}
+
 -- dir is away from the surface that it sticks to, if there is any
 function createBomb(shape, dir)
 	return {shape = shape, dir = dir}
@@ -40,21 +42,15 @@ function scanBrokenTick()
 	bombs = unbroken
 end
 
-function detonationTick()
-	mostBurning = math.max(mostBurning, airBurning())
-	ticksSinceDetonation = ticksSinceDetonation + 1
-	while #toDetonate > 0 and isFireLowEnough() and detonate(toDetonate[1]) do
+function detonationTick(dt)
+	sinceDetonation = sinceDetonation + dt
+	if #toDetonate == 0 then return end
+	-- the smoke of an old one has to go in time
+	if sinceDetonation > bombSpacing.value - 1 then makeAirRoom() end
+	while #toDetonate > 0 and (toDetonate[1].now or sinceDetonation >= bombSpacing.value) and detonate(toDetonate[1]) do
 		table.remove(toDetonate, 1)
-		mostBurning, ticksSinceDetonation = 0, 0
+		sinceDetonation = 0
 	end
-end
-
--- The next bomb can wait until the fire has died down to a part of what it was. A new explosion starts small
--- and grows, so that takes at least a moment.
-function isFireLowEnough()
-	local part = TOOL.wait.value / 100
-	if part < 0 or airBurning() == 0 and ticksSinceDetonation > 5 then return true end
-	return ticksSinceDetonation > DETONATION_GAP and airBurning() <= mostBurning * part
 end
 
 -- Returns false when it has to wait until there's room for it
@@ -70,7 +66,7 @@ function detonate(bomb)
 	local values = bombValues()
 	-- Teardown itself is what's best at breaking things in to loose pieces
 	if values.BLAST_SIZE > 0 then Explosion(pos, values.BLAST_SIZE) end
-	explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), #toDetonate - 1)
+	explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), bombSpacing.value == 0 and #toDetonate - 1 or 0)
 	PlaySound(boomSound, pos, 5)
 	PlaySound(rumbleSound, pos, 5)
 	return true

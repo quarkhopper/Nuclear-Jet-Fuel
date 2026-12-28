@@ -29,8 +29,7 @@ OPTIONS = {
 	{key = "fires", name = "How many fires it starts", value = 1, range = {0, 6, 0.1}},
 	{key = "hurt", name = "How much flames hurt you", value = 1, range = {0, 3, 0.05}},
 	{key = "hurtRange", name = "From how far away (meters)", value = 5, range = {0.5, 20, 0.5}},
-	{key = "detail", name = "Detail: lower is faster", value = 1, range = {0.2, 1.5, 0.05}},
-	{key = "wait", name = "Next bomb waits until this much fire is left (%, -1 = no waiting)", value = -1, range = {-1, 100, 1}}
+	{key = "detail", name = "Detail: lower is faster", value = 1, range = {0.2, 1.5, 0.05}}
 }
 OPTION_RANGES = {}
 for i=1, #OPTIONS do OPTION_RANGES[OPTIONS[i].key] = OPTIONS[i].range end

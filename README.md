@@ -15,7 +15,7 @@ Everything you see comes from that. Nothing in the code knows about mushrooms, w
 | N | Zero G mode, on and off |
 | V | Clear all bombs and fire |
 
-The keys can be changed in the options of the mod. A bomb that gets broken goes off too, so they set each other off. Bombs use the preset that's active when they go off.
+The keys can be changed in the options of the mod. A bomb that gets broken goes off too, so they set each other off. "Seconds between bombs" in the menu spaces them out when you detonate all of them, up to 20 seconds. At 0 they all go off together. Bombs use the preset that's active when they go off.
 
 ## Zero G mode
 With this on, every bomb goes off like it does in space. The fire swells as a ball in all directions, slower and slower, and nothing rises. Debris, loose objects and you float too, within about 25 meters and until the smoke is gone. Good for films in space.
@@ -48,7 +48,6 @@ Where 1 is the normal value, 2 is twice as much.
 - __How many fires it starts__
 - __How much flames hurt you__, and __from how far away__. Not through a wall.
 - __Detail__: how many bits the fuel is divided in to. Lower is faster.
-- __Next bomb waits__ until this much of the last fire is left, in percent. At -1 they all go off together.
 
 ## Known limitations
 - __Photo mode doesn't work properly.__ The flames are flat pictures that turn to the camera, but Teardown doesn't tell mods where the camera of photo mode is. As soon as you move it to another side, you see the flames on edge. Camera mods don't have this problem.

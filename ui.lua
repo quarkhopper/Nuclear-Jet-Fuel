@@ -125,12 +125,14 @@ function drawMenu()
 			drawOptionRows()
 		UiPop()
 		UiPush()
-			UiTranslate(MENU.SIDE_WIDTH + 30, 722)
+			UiTranslate(MENU.SIDE_WIDTH + 30, 676)
 			drawModeRow("Gravity", GRAVITY_MODES, gravityMode, setGravityMode)
 			UiTranslate(0, 46)
 			drawModeRow("Planting", PLANT_MODES, plantMode, setPlantMode)
 			UiTranslate(0, 46)
 			drawModeRow("Detonating", DETONATE_MODES, detonateMode, setDetonateMode)
+			UiTranslate(0, 46)
+			drawOptionRow(bombSpacing)
 			UiTranslate(0, 62)
 			drawMenuButtons()
 		UiPop()
@@ -314,6 +316,7 @@ function finishDragging()
 	if draggedSlider == nil then return end
 	draggedSlider = nil
 	savePresetEdits()
+	saveSpacing()
 end
 
 -- shows a value, and can be clicked to type one
@@ -328,18 +331,6 @@ function drawValueBox(option)
 			UiFont("bold.ttf", 20)
 			UiText(typedText.."_")
 		UiPop()
-		if OPTION_RANGES[option.key][1] < 0 then
-			UiPush()
-				UiTranslate(80, 0)
-				if menuButton("+/-", 40, 34, 0.3, 0.3, 0.36) then
-					if string.sub(typedText, 1, 1) == "-" then
-						typedText = string.sub(typedText, 2)
-					else
-						typedText = "-"..typedText
-					end
-				end
-			UiPop()
-		end
 	elseif menuButton(tostring(round_to_place(option.value, 4)), 110, 34, 0.25, 0.25, 0.25) then
 		finishTyping()
 		typingIn = "value"
@@ -485,6 +476,7 @@ function finishTyping()
 		if value ~= nil then
 			typingOption.value = value
 			savePresetEdits()
+			saveSpacing()
 		end
 	end
 	typingIn = nil

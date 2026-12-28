@@ -58,6 +58,7 @@ end
 REG.TOOL_PLANT_MODE = REG.TOOL_NAME .. REG.DELIM .. "plantmode"
 REG.TOOL_DETONATE_MODE = REG.TOOL_NAME .. REG.DELIM .. "detonatemode"
 REG.TOOL_GRAVITY_MODE = REG.TOOL_NAME .. REG.DELIM .. "gravitymode"
+REG.TOOL_SPACING = REG.TOOL_NAME .. REG.DELIM .. "spacing"
 
 PLANT_MODES = {
 	{name = "Stick to surfaces"},

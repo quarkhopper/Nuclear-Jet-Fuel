@@ -53,7 +53,7 @@ Every `tick`:
 
 `detonate` in `Bombs.lua` calls `explodeAir(pos, fuel, values, look, others)`. That finds air that's already there (`findAir`) or makes new air (`createAir`), and adds a source of gas and the bits.
 
-- `airs` is the list of explosions that are going on. Bombs within `TOGETHER` cells share one, so they really push on each other. There can be `MOST` of them, then bombs wait.
+- `airs` is the list of explosions that are going on. Bombs within `TOGETHER` cells share one, so they really push on each other. There can be `MOST` of them, then bombs wait. `makeAirRoom` lets the smoke of an old one go away faster for that.
 - `air` is the one that's being worked out right now. Nearly every function starts with `local a = air`.
 - When only 1% of the bits is left the explosion is over. Its lists go to `emptyAirs` and are used again, because making new ones takes long.
 
@@ -189,7 +189,7 @@ Nearly all time goes to the Lua code. For a large explosion about 60% of it is `
 
 ## What's saved
 In the registry, below `savegame.mod.tool.jetfuel.quarkhopper`. That's the name of the mod this started as, and changing it would lose everything that users saved:
-- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`
+- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`
 - `active`: the id of the preset in use
 - `edits.<id>`: changes to a preset, only the options that differ
 - `preset.<slot>.name`, `.base` and `.options`: presets of the user

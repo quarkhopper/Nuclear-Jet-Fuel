@@ -113,7 +113,9 @@ function handleInput(dt)
 				if detonateMode == DETONATE_NEWEST then
 					index = #bombs
 				end
-				table.insert(toDetonate, bombs[index])
+				-- one at a time is up to you
+				bombs[index].now = true
+				table.insert(toDetonate, 1, bombs[index])
 				table.remove(bombs, index)
 			end
 		end

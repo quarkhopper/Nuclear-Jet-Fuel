@@ -34,7 +34,7 @@ function tick(dt)
 	handleInput(dt)
 	presetFlash = math.max(presetFlash - dt, 0)
 	scanBrokenTick()
-	detonationTick()
+	detonationTick(dt)
 	airTick(dt)
 	lightFiresTick()
 	if not canInteract(true, false) then
@@ -60,6 +60,7 @@ function loadModes()
 	local savedPlant = tonumber(GetString(REG.TOOL_PLANT_MODE))
 	local savedDetonate = tonumber(GetString(REG.TOOL_DETONATE_MODE))
 	local savedGravity = tonumber(GetString(REG.TOOL_GRAVITY_MODE))
+	bombSpacing.value = tonumber(GetString(REG.TOOL_SPACING)) or bombSpacing.value
 	if savedGravity ~= nil and GRAVITY_MODES[savedGravity] ~= nil then gravityMode = savedGravity end
 	if savedPlant ~= nil and PLANT_MODES[savedPlant] ~= nil then plantMode = savedPlant end
 	if savedDetonate ~= nil and DETONATE_MODES[savedDetonate] ~= nil then detonateMode = savedDetonate end
@@ -78,6 +79,10 @@ end
 function setDetonateMode(mode)
 	detonateMode = mode
 	SetString(REG.TOOL_DETONATE_MODE, mode)
+end
+
+function saveSpacing()
+	SetString(REG.TOOL_SPACING, bombSpacing.value)
 end
 
 function canInteract(checkCanUseTool, checkInVehicle)
