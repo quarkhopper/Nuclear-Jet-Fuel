@@ -1,6 +1,7 @@
 #include "Defs.lua"
 #include "Utils.lua"
 #include "Puffs.lua"
+#include "AirDamage.lua"
 
 -- Fire as air that moves. The air around the explosion is a grid of cells that have speed, pressure, 
 -- heat and oxygen. The fuel is separate: bits of it are carried along by the air, and burn where 
@@ -35,6 +36,30 @@ AIR = {
 	LATE_COOLING = 0.6, -- by this much more each second
 	WALLS = 0.03, -- heat that each side of a cell loses to a wall
 	SWIRL = 0.2, -- mixing by swirls that are smaller than a cell
+	-- what it does to things, see AirDamage.lua
+	DAMAGE = 1, -- 0 is none at all
+	HOLES = 16, -- the most it breaks in one step
+	HOLE = 0.35, -- meters, when the push is just enough to break something
+	MOST_HOLE = 1.2,
+	WOOD = 600, -- how hard it has to push to break wood, the rest is in AIR_STRENGTH
+	THICK = 8, -- how many times stronger something is that's a meter thick or more
+	WIND = 10, -- how hard objects are blown away. Real air would be about 1
+	MOST_BODIES = 100, -- that it blows away in each step
+	FASTEST = 40, -- m/s, not faster than that
+	LOOK_AGAIN = 8, -- blocks where it looks again for walls that are gone, each step
+	BURNS = 0.01, -- how often something that fire touches gets burned
+	MOST_BURNS = 6, -- in one step
+	HURT = 1.5, -- health the player loses each second in the hottest fire
+	-- the looks
+	FLASH = 0.7, -- seconds, the explosion starts all bright and has no smoke until then
+	SHINING = 3.4, -- brightness of the hottest fire
+	SHADES = 0.85, -- how different the brightness of each bit is, for some depth
+	FOLDS = 12, -- how many patches of that there are
+	VEINS = 0.9, -- how soon dark patches in the fire turn to soot
+	SOLID = 0.5, -- how little you can see through fire
+	BLACK = 0.015, -- the color of smoke, lower is darker
+	SOOT = 0.45, -- how thick smoke is, and how much more with fuel left in it
+	RICH = 0.2,
 	TURNS = 32, -- different ways to turn a picture
 	SMOKE_LIFE = 2.6 -- seconds
 }
@@ -48,12 +73,41 @@ function airList(size, value)
 	return list
 end
 
+-- Bits that came out next to each other are about as bright (-1 to 1). The air rolls that up in to folds.
+function airShade(dir, dist)
+	local sin, fold = math.sin, dist * AIR.FOLDS
+	local x, y, z = dir[1] * fold, dir[2] * fold, dir[3] * fold
+	local shade = (sin(x + 1.7 * sin(y)) + sin(y + 1.7 * sin(z) + 2) + sin(z + 1.7 * sin(x) + 4)) / 1.8
+	return math.min(math.max(shade + (math.random() - 0.5) * 0.5, -1), 1)
+end
+
+-- Where the middle of the cell with the explosion goes. When the ground or a wall is right next to it, 
+-- that has to be where the cell ends. If not, looking for walls skims over it, hits the smallest bump
+-- on one side, and it all blows to the other side.
+function airMiddle(pos)
+	local middle = VecCopy(pos)
+	for axis=1, 3 do
+		local nearest = AIR.CELL
+		for side=-1, 1, 2 do
+			local dir = Vec(0, 0, 0)
+			dir[axis] = side
+			local hit, dist = airRay(pos, dir, nearest)
+			if hit and dist > 0 then
+				nearest = dist
+				middle[axis] = pos[axis] + side * (dist - AIR.CELL / 2)
+			end
+		end
+	end
+	return middle
+end
+
 function createAir(pos)
 	local size = AIR.WIDE * AIR.WIDE * AIR.HIGH
 	local mid, midY = (AIR.WIDE + 1) / 2, AIR.BELOW
+	local middle = airMiddle(pos)
 	air = {
-		-- where cell 0, 0, 0 would be. The explosion is in the middle of a cell.
-		x = pos[1] - mid * AIR.CELL, y = pos[2] - midY * AIR.CELL, z = pos[3] - mid * AIR.CELL, 
+		-- where cell 0, 0, 0 would be. The explosion is in the middle cell.
+		x = middle[1] - mid * AIR.CELL, y = middle[2] - midY * AIR.CELL, z = middle[3] - mid * AIR.CELL, 
 		time = 0, ahead = 0, steps = 0, took = 0, 
 		-- speed through the low side of each cell (of the whole side, also when a part is closed), 
 		-- and in the middle of it
@@ -66,6 +120,8 @@ function createAir(pos)
 		swirl = airList(size, 0), growth = airList(size, 0), fuel = airList(size, 0), burnt = airList(size, 0), 
 		u2 = airList(size, 0), v2 = airList(size, 0), w2 = airList(size, 0), heat2 = airList(size, 0), oxygen2 = airList(size, 1), 
 		bits = {}, blocks = {}, source = {}, 
+		-- blocks with walls, and the ones where they changed
+		wallBlocks = {}, changed = {}, nextLook = 1, bodies = {}, 
 		-- for each row of cells, the part where something happens, and the part that's worked out
 		busyFrom = {}, busyTo = {}, from = {}, to = {}, innerFrom = {}, innerTo = {}, 
 		-- the part of the grid that's in use, as far to all sides. If not, it would blow to the nearest one.
@@ -82,7 +138,9 @@ function createAir(pos)
 	for z=-cells, cells do for y=-cells, cells do for x=-cells, cells do
 		local offset = Vec(x * AIR.CELL, y * AIR.CELL, z * AIR.CELL)
 		local dist = VecLength(offset)
-		if dist < reach and (dist == 0 or not QueryRaycast(pos, VecScale(offset, 1 / dist), dist)) then
+		local way = VecSub(VecAdd(middle, offset), pos)
+		local far = VecLength(way)
+		if dist < reach and (far < 0.01 or not airRay(pos, VecScale(way, 1 / far), far)) then
 			local index = mid + x + (midY + y - 1) * AIR.WIDE + (mid + z - 1) * AIR.WIDE * AIR.HIGH
 			-- less where there's less room to go to
 			local amount = (1 - (dist / reach) ^ 2) * air.around[index] * (1 + AIR.ROUGH * (math.random() * 2 - 1))
@@ -96,7 +154,7 @@ function createAir(pos)
 		local dir = VecNormalize(random_vec(1))
 		local dist = radius * math.random() ^ (1 / 3)
 		-- not through a wall
-		local hit, free = QueryRaycast(pos, dir, dist)
+		local hit, free = airRay(pos, dir, dist)
 		if hit then dist = free * 0.9 end
 		air.bits[#air.bits + 1] = {
 			x = pos[1] + dir[1] * dist, y = pos[2] + dir[2] * dist, z = pos[3] + dir[3] * dist, 
@@ -104,48 +162,78 @@ function createAir(pos)
 			start = AIR.RELEASE * #air.bits / AIR.BITS, 
 			fuel = 1, heat = 1, age = 0, 
 			picture = math.random(VALUES.SPRITES), size = 0.8 + 0.45 * math.random(), 
-			turn = math.random(AIR.TURNS)
+			turn = math.random(AIR.TURNS), shade = airShade(dir, dist / radius)
 		}
 	end
+end
+
+-- Debris is too small to stop the air
+function airRay(pos, dir, dist)
+	QueryRequire("physical large")
+	return QueryRaycast(pos, dir, dist)
+end
+
+function airNear(pos, dist)
+	QueryRequire("physical large")
+	return QueryClosestPoint(pos, dist)
 end
 
 -- Looks how open it is between cells, for the blocks that weren't in use before. 
 function findAirWalls()
 	local a = air
+	local wide, layer, block = AIR.WIDE, AIR.WIDE * AIR.HIGH, AIR_BLOCK
+	for bz=a.z0, a.z1, block do for by=a.y0, a.y1, block do for bx=a.x0, a.x1, block do
+		local key = bx + (by - 1) * wide + (bz - 1) * layer
+		if a.blocks[key] == nil then
+			a.blocks[key] = {x = bx, y = by, z = bz}
+			findBlockWalls(a.blocks[key])
+			if a.blocks[key].touching then a.wallBlocks[#a.wallBlocks + 1] = a.blocks[key] end
+		end
+	end end end
+	shareAir(a.x0 + 1, a.x1 - 1, a.y0 + 1, a.y1 - 1, a.z0 + 1, a.z1 - 1)
+end
+
+function findBlockWalls(at)
+	local a = air
 	local min = math.min
 	local cell, wide, layer, block = AIR.CELL, AIR.WIDE, AIR.WIDE * AIR.HIGH, AIR_BLOCK
 	local openX, openY, openZ, walls = a.openX, a.openY, a.openZ, a.walls
 	local dirX, dirY, dirZ = Vec(1, 0, 0), Vec(0, 1, 0), Vec(0, 0, 1)
-	for bz=a.z0, a.z1, block do for by=a.y0, a.y1, block do for bx=a.x0, a.x1, block do
-		local key = bx + (by - 1) * wide + (bz - 1) * layer
-		if not a.blocks[key] then
-			a.blocks[key] = true
-			local middle = Vec(a.x + (bx + 1) * cell, a.y + (by + 1) * cell, a.z + (bz + 1) * cell)
-			-- most of them are nowhere near a wall
-			if QueryClosestPoint(middle, 6.5 * cell) then
-				local touching = QueryClosestPoint(middle, 4.4 * cell)
-				for z=bz, min(bz + block - 1, wide) do for y=by, min(by + block - 1, AIR.HIGH) do for x=bx, min(bx + block - 1, wide) do
-					local i = x + (y - 1) * wide + (z - 1) * layer
-					walls[i] = true
-					if touching then
-						local px, py, pz = a.x + x * cell, a.y + y * cell, a.z + z * cell
-						local countX, countY, countZ = 0, 0, 0
-						for k=0, 3 do
-							local p, q = (k % 2 - 0.5) * cell / 2, (math.floor(k / 2) - 0.5) * cell / 2
-							if not QueryRaycast(Vec(px - cell, py + p, pz + q), dirX, cell) then countX = countX + 0.25 end
-							if not QueryRaycast(Vec(px + p, py - cell, pz + q), dirY, cell) then countY = countY + 0.25 end
-							if not QueryRaycast(Vec(px + p, py + q, pz - cell), dirZ, cell) then countZ = countZ + 0.25 end
-						end
-						openX[i], openY[i], openZ[i] = countX, countY, countZ
-					end
-				end end end
+	local middle = Vec(a.x + (at.x + 1) * cell, a.y + (at.y + 1) * cell, a.z + (at.z + 1) * cell)
+	-- most of them are nowhere near a wall
+	local near = airNear(middle, 6.5 * cell)
+	local touched = at.touching
+	at.touching = near and airNear(middle, 4.4 * cell)
+	if not near and not at.near then return end
+	at.near = near
+	for z=at.z, min(at.z + block - 1, wide) do for y=at.y, min(at.y + block - 1, AIR.HIGH) do for x=at.x, min(at.x + block - 1, wide) do
+		local i = x + (y - 1) * wide + (z - 1) * layer
+		walls[i] = near
+		if at.touching then
+			local px, py, pz = a.x + x * cell, a.y + y * cell, a.z + z * cell
+			local countX, countY, countZ = 0, 0, 0
+			for k=0, 3 do
+				local p, q = (k % 2 - 0.5) * cell / 2, (math.floor(k / 2) - 0.5) * cell / 2
+				if not airRay(Vec(px - cell, py + p, pz + q), dirX, cell) then countX = countX + 0.25 end
+				if not airRay(Vec(px + p, py - cell, pz + q), dirY, cell) then countY = countY + 0.25 end
+				if not airRay(Vec(px + p, py + q, pz - cell), dirZ, cell) then countZ = countZ + 0.25 end
 			end
+			openX[i], openY[i], openZ[i] = countX, countY, countZ
+		elseif touched then
+			openX[i], openY[i], openZ[i] = 1, 1, 1
 		end
 	end end end
-	local squeeze = (cell / (AIR.STIFFNESS * AIR.STEP)) ^ 2
-	for z=a.z0 + 1, a.z1 - 1 do for y=a.y0 + 1, a.y1 - 1 do
+end
+
+-- how much of what's around each cell is open
+function shareAir(x0, x1, y0, y1, z0, z1)
+	local a = air
+	local wide, layer = AIR.WIDE, AIR.WIDE * AIR.HIGH
+	local openX, openY, openZ = a.openX, a.openY, a.openZ
+	local squeeze = (AIR.CELL / (AIR.STIFFNESS * AIR.STEP)) ^ 2
+	for z=z0, z1 do for y=y0, y1 do
 		local row = (y - 1) * wide + (z - 1) * layer
-		for i=row + a.x0 + 1, row + a.x1 - 1 do
+		for i=row + x0, row + x1 do
 			local open = openX[i] + openX[i + 1] + openY[i] + openY[i + wide] + openZ[i] + openZ[i + layer]
 			a.around[i] = open
 			a.share[i] = open > 0 and 1 / (open + squeeze) or 0
@@ -159,20 +247,21 @@ function stepAir()
 	local step = AIR.STEP
 	burnAir(step)
 	pushAir(step)
+	if not harmless then damageTick(step) end
 	stirAir(step)
 	moveAirBits(step)
 	carryAir(step)
 	a.steps = a.steps + 1
 	a.time = a.time + step
 	-- more room, before the fire gets to the edge
-	local block, before = AIR_BLOCK, a.x0 + a.x1 * 100 + a.y0 * 1e4 + a.y1 * 1e6 + (a.z0 + a.z1 * 100) * 1e8
-	if a.lowX < a.x0 + 3 and a.x0 > block then a.x0 = a.x0 - block end
-	if a.lowY < a.y0 + 3 and a.y0 > block then a.y0 = a.y0 - block end
-	if a.lowZ < a.z0 + 3 and a.z0 > block then a.z0 = a.z0 - block end
-	if a.highX > a.x1 - 3 and a.x1 <= AIR.WIDE - block then a.x1 = a.x1 + block end
-	if a.highY > a.y1 - 3 and a.y1 <= AIR.HIGH - block then a.y1 = a.y1 + block end
-	if a.highZ > a.z1 - 3 and a.z1 <= AIR.WIDE - block then a.z1 = a.z1 + block end
-	if before ~= a.x0 + a.x1 * 100 + a.y0 * 1e4 + a.y1 * 1e6 + (a.z0 + a.z1 * 100) * 1e8 then findAirWalls() end
+	local block, more = AIR_BLOCK, false
+	if a.lowX < a.x0 + 3 and a.x0 > block then a.x0, more = a.x0 - block, true end
+	if a.lowY < a.y0 + 3 and a.y0 > block then a.y0, more = a.y0 - block, true end
+	if a.lowZ < a.z0 + 3 and a.z0 > block then a.z0, more = a.z0 - block, true end
+	if a.highX > a.x1 - 3 and a.x1 <= AIR.WIDE - block then a.x1, more = a.x1 + block, true end
+	if a.highY > a.y1 - 3 and a.y1 <= AIR.HIGH - block then a.y1, more = a.y1 + block, true end
+	if a.highZ > a.z1 - 3 and a.z1 <= AIR.WIDE - block then a.z1, more = a.z1 + block, true end
+	if more then findAirWalls() end
 	chooseAirRows()
 end
 
@@ -646,7 +735,7 @@ function moveAirBits(step)
 			if x >= a.x0 and x <= a.x1 and y >= a.y0 and y <= a.y1 and z >= a.z0 and z <= a.z1 then
 				bit.index = x + (y - 1) * wide + (z - 1) * layer
 			end
-			if bit.heat < 0.2 then bit.age = bit.age + step end
+			if bit.heat < 0.2 and a.time > AIR.FLASH then bit.age = bit.age + step end
 		end
 		if bit.age < AIR.SMOKE_LIFE then kept[#kept + 1] = bit end
 	end
@@ -659,9 +748,11 @@ function slideAirBit(bit, u, v, w, step)
 	for try=1, 4 do
 		local speed = math.sqrt(u * u + v * v + w * w)
 		if speed < 0.01 then return 0, 0, 0 end
-		local hit, dist, normal = QueryRaycast(pos, Vec(u / speed, v / speed, w / speed), speed * step + 0.05)
+		local dir = Vec(u / speed, v / speed, w / speed)
+		local hit, dist, normal = airRay(pos, dir, speed * step + 0.05)
 		-- when it's inside of something already, let it out
 		if not hit or dist == 0 then return u, v, w end
+		if not harmless and bit.heat > 0.4 and math.random() < AIR.BURNS then burnSurface(VecAdd(pos, VecScale(dir, dist))) end
 		local into = (u * normal[1] + v * normal[2] + w * normal[3]) * 1.3
 		u, v, w = u - normal[1] * into, v - normal[2] * into, w - normal[3] * into
 	end
@@ -726,18 +817,20 @@ function drawAir()
 	local place = Transform(pos, turns[1])
 	pos = place.pos
 	local fires, smokes = puffSprites[PUFF_FIRE], puffSprites[PUFF_SMOKE]
+	local flash = min(max(1.3 * (1 - now / AIR.FLASH), 0), 1)
 	local cells, lights = {}, {}
 	for l=1, count do
 		local list = layers[l]
 		for i=1, list and #list or 0 do
 			local bit = list[i]
 			local x, y, z = bit.x + bit.vx * ahead, bit.y + bit.vy * ahead, bit.z + bit.vz * ahead
-			local hot = min(max((bit.heat - 0.14) / 0.62, 0), 1)
+			-- the dark patches turn to soot first, that makes black veins in the fire
+			local hot = min(max((bit.heat - 0.14) / 0.62 + min(bit.shade, 0) * AIR.VEINS, flash), 1)
 			local born = min((now - bit.start) / 0.06, 1)
 			local size, alpha, r, g, b, picture
 			if hot > 0.12 then
-				local bright = hot ^ 2.4 * 4.6
-				size, alpha = 1.7 + 1.1 * (1 - hot), 0.42
+				local bright = hot ^ 2.4 * AIR.SHINING * (1 + AIR.SHADES * bit.shade)
+				size, alpha = 1.7 + 1.1 * (1 - hot), AIR.SOLID
 				r, g, b = bright * (0.75 + 0.25 * hot) + 0.12, bright * (0.16 + 0.36 * hot), bright * (0.02 + 0.13 * hot * hot)
 				picture = fires[bit.picture]
 				local key = floor(x / 5) + floor(y / 5) * 1000 + floor(z / 5) * 1000000
@@ -750,8 +843,8 @@ function drawAir()
 				light.x, light.y, light.z, light.count, light.power = light.x + x, light.y + y, light.z + z, light.count + 1, light.power + hot * hot
 			else
 				-- fuel that couldn't burn makes it thicker
-				size, alpha = 2.5 + 1.1 * bit.age, (0.28 + 0.2 * bit.fuel) * (1 - bit.age / AIR.SMOKE_LIFE)
-				r, g, b = 0.035, 0.033, 0.036
+				size, alpha = 2.5 + 1.1 * bit.age, (AIR.SOOT + AIR.RICH * bit.fuel) * (1 - bit.age / AIR.SMOKE_LIFE)
+				r, g, b = AIR.BLACK, AIR.BLACK, AIR.BLACK
 				picture = smokes[bit.picture]
 			end
 			size = size * bit.size

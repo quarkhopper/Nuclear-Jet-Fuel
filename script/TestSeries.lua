@@ -5,7 +5,7 @@
 -- values from Air.lua. It doesn't use the presets yet. What's being tested is shown on the screen, so it's 
 -- also in a video. Nothing breaks, burns or gets pushed, so the place stays the same.
 TEST_SERIES = {
-	{name = "Faster bits, calmer end", values = {}}
+	{name = "Destruction", values = {}}
 }
 -- For a blind test: which of them comes when, in each round. Only the number is shown. Without 
 -- it they come in the order above, with their names.
@@ -19,6 +19,7 @@ testNext = 1 -- the one that comes next, counted through all rounds
 testTimer = 0
 testPlace = nil -- where it will be, once that's chosen
 testOriginals = {} -- the values it changed
+testSeed = 0
 
 -- The place and what comes next are saved, so the level can be started again in between, when 
 -- there's not much left of it.
@@ -42,6 +43,7 @@ function nextTestStep()
 		pauseTests()
 	elseif testPlace ~= nil then
 		smoothPuffs = true
+		testSeed = math.floor(GetTime() * 1000)
 		startTest()
 	else
 		local camera = GetPlayerCameraTransform()
@@ -84,16 +86,17 @@ function startTest()
 	restoreTestValues()
 	testRound, testNumber = testParts(testNext)
 	testTimer = TEST_GAP
-	harmless = true
 	for key, value in pairs(testLook(testRound, testNumber).values) do
 		testOriginals[key] = AIR[key]
 		AIR[key] = value
 	end
+	harmless = AIR.DAMAGE == 0
 	-- it already counts as seen, in case the level is started again before it's over
 	setTestNext(testNext + 1)
 	-- No two explosions are the same, and that's often more of a difference than the values make. In
-	-- each round they all start with the same random numbers.
-	math.randomseed(testRound)
+	-- each round they all start with the same random numbers. Those have to be new for each series, or 
+	-- the same explosion comes back forever, and leans the same way everywhere.
+	math.randomseed(testSeed + testRound)
 	createAir(testPlace)
 	PlaySound(boomSound, testPlace, 5)
 end
