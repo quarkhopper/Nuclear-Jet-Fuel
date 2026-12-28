@@ -20,6 +20,12 @@ The keys can be changed in the options of the mod. A bomb that gets broken goes 
 ## Zero G mode
 With this on, every bomb goes off like it does in space. The fire swells as a ball in all directions, slower and slower, and nothing rises. Debris, loose objects and you float too, within about 25 meters and until the smoke is gone. Good for films in space.
 
+## The shock wave
+You can see it as a dome of white fog that races ahead of the fire, as far as it has any force. It breaks windows, sets off fuel tanks, and shoves loose things and you. It bounces off the ground and walls. More fuel and more force make it go further. The fog is condensation, see below. Without it the wave is still there.
+
+## Condensation
+The air around the explosion is damp. Where the fire pulls it up or sucks it thin it cools down, and you see white fog: caps on top, rings around it and a collar around the stem, like on a nuclear cloud. It's worked out from how the air moves, so it's different each time. "Humidity" in the menu sets how damp the air is, for this and for the fog of the shock wave. In dry air there's hardly any, and at 0 there's none.
+
 ## Presets
 - __Default__: a good, solid explosion
 - __Gasoline__: hardly a bang, but a lot of dirty fire that needs air

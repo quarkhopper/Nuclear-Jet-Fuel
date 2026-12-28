@@ -125,7 +125,9 @@ function drawMenu()
 			drawOptionRows()
 		UiPop()
 		UiPush()
-			UiTranslate(MENU.SIDE_WIDTH + 30, 676)
+			UiTranslate(MENU.SIDE_WIDTH + 30, 630)
+			drawOptionRow(humidity)
+			UiTranslate(0, 46)
 			drawModeRow("Gravity", GRAVITY_MODES, gravityMode, setGravityMode)
 			UiTranslate(0, 46)
 			drawModeRow("Planting", PLANT_MODES, plantMode, setPlantMode)
@@ -316,7 +318,7 @@ function finishDragging()
 	if draggedSlider == nil then return end
 	draggedSlider = nil
 	savePresetEdits()
-	saveSpacing()
+	saveSliders()
 end
 
 -- shows a value, and can be clicked to type one
@@ -476,7 +478,7 @@ function finishTyping()
 		if value ~= nil then
 			typingOption.value = value
 			savePresetEdits()
-			saveSpacing()
+			saveSliders()
 		end
 	end
 	typingIn = nil

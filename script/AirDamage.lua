@@ -13,7 +13,6 @@ AIR_FIREPROOF = {glass = true, dirt = true, masonry = true, metal = true, hardma
 function damageTick(step)
 	if AIR.HOLE > 0 then
 		breakWindows()
-		burstTanks()
 	end
 	if AIR.WIND > 0 or AIR.GRAVITY ~= 1 then
 		blowObjects(step)
@@ -116,33 +115,6 @@ function breakWindows()
 					changedAround(point, size)
 				end
 			end
-		end
-	end
-end
-
--- Teardown lets things like propane tanks explode when they get damaged. When the shock wave or the wind is strong enough
--- there it dents them, and Teardown does the rest.
-function burstTanks()
-	local a = air
-	for _, shape in ipairs(FindShapes("explosive", true)) do
-		local low, high = GetShapeBounds(shape)
-		local middle = VecScale(VecAdd(low, high), 0.5)
-		-- the hardest push in the cells around it, because its own may be closed
-		local most = 0
-		for side=0, 6 do
-			local pos = VecCopy(middle)
-			if side > 0 then
-				local axis = (side - 1) % 3 + 1
-				pos[axis] = pos[axis] + (side > 3 and 1 or -1) * (high[axis] - low[axis] + AIR.CELL) / 2
-			end
-			local i = airIndex(pos[1], pos[2], pos[3])
-			if i ~= nil and a.share[i] > 0 then
-				most = math.max(most, a.pressure[i] + 0.6 * (a.midU[i] ^ 2 + a.midV[i] ^ 2 + a.midW[i] ^ 2))
-			end
-		end
-		if most > AIR.BURST then
-			local hit, point = GetShapeClosestPoint(shape, VecAdd(middle, random_vec(10)))
-			if hit then MakeHole(point, 0.4, 0.4, 0.4) end
 		end
 	end
 end

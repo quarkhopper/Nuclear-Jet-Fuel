@@ -2,6 +2,7 @@
 #include "Utils.lua"
 #include "HSVRGB.lua"
 #include "AirDamage.lua"
+#include "Vapor.lua"
 
 -- Fire as air that moves. The air around the explosion is a grid of cells that have speed, pressure,
 -- heat and oxygen. The fuel is separate: bits of it are carried along by the air, and burn where
@@ -45,7 +46,6 @@ AIR = {
 	HOLES = 8, -- the most it breaks in one step
 	HOLE = 0.45, -- radius in cells of a hole in a window, when the push is just enough
 	MOST_HOLE = 0.7, -- and the largest it gets
-	BURST = 400, -- how hard it has to push on a propane tank or something like that to set it off
 	WIND = 10, -- how hard objects are blown away. Real air would be about 1
 	MOST_BODIES = 100, -- that it blows away in each step
 	FASTEST = 40, -- m/s, not faster than that
@@ -166,6 +166,7 @@ function createAir(pos, below)
 	a.x0, a.x1, a.y0, a.y1, a.z0, a.z1 = mid - 12, mid + 12, (midY - 1) % AIR_BLOCK + 1, midY + 11, mid - 12, mid + 12
 	a.lowX, a.lowY, a.lowZ, a.highX, a.highY, a.highZ = mid, midY, mid, mid, midY, mid
 	air = a
+	startVapor(a)
 	findAirWalls()
 	airs[#airs + 1] = a
 	return a
@@ -184,7 +185,7 @@ function removeAir(index)
 			a.openX[i], a.openY[i], a.openZ[i], a.walls[i] = 1, 1, 1, false
 		end
 	end end
-	a.bits, a.bodies = {}, {}
+	a.bits, a.bodies, a.parcels = {}, {}, {}
 	emptyAirs[#emptyAirs + 1] = a
 	air = nil
 end
@@ -391,6 +392,7 @@ function stepAir()
 	damageTick(step)
 	stirAir(step)
 	moveAirBits(step)
+	moveVapor(step)
 	carryAir(step)
 	a.steps = a.steps + 1
 	a.time = a.time + step
@@ -992,7 +994,9 @@ function drawAir()
 	pos = place.pos
 	local fires, smokes = airPictures.fire, airPictures.smoke
 	local cells, lights = {}, {}
+	local fogs, white = layerVapor(eye, back, ahead / AIR.STEP, furthest, scale), fogWhite()
 	for l=1, count do
+		if fogs[l] ~= nil then drawVapor(fogs[l], place, camera.rot, white) end
 		local list = layers[l]
 		for i=1, list and #list or 0 do
 			local bit = list[i]

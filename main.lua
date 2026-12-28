@@ -5,7 +5,9 @@
 #include "script/OptionSet.lua"
 #include "script/Air.lua"
 #include "script/AirDamage.lua"
+#include "script/Vapor.lua"
 #include "script/Fires.lua"
+#include "script/Waves.lua"
 #include "script/Bombs.lua"
 #include "script/Presets.lua"
 
@@ -24,6 +26,7 @@ function init()
 	loadStartingPreset()
 	loadModes()
 	loadAirPictures()
+	loadFogPicture()
 end
 
 -------------------------------------------------
@@ -34,8 +37,11 @@ function tick(dt)
 	handleInput(dt)
 	presetFlash = math.max(presetFlash - dt, 0)
 	scanBrokenTick()
+	waveTick(dt)
 	detonationTick(dt)
+	drawWaves(false)
 	airTick(dt)
+	drawWaves(true)
 	lightFiresTick()
 	if not canInteract(true, false) then
 		-- anytime the tool is not available or interactable
@@ -61,6 +67,7 @@ function loadModes()
 	local savedDetonate = tonumber(GetString(REG.TOOL_DETONATE_MODE))
 	local savedGravity = tonumber(GetString(REG.TOOL_GRAVITY_MODE))
 	bombSpacing.value = tonumber(GetString(REG.TOOL_SPACING)) or bombSpacing.value
+	humidity.value = tonumber(GetString(REG.TOOL_HUMIDITY)) or humidity.value
 	if savedGravity ~= nil and GRAVITY_MODES[savedGravity] ~= nil then gravityMode = savedGravity end
 	if savedPlant ~= nil and PLANT_MODES[savedPlant] ~= nil then plantMode = savedPlant end
 	if savedDetonate ~= nil and DETONATE_MODES[savedDetonate] ~= nil then detonateMode = savedDetonate end
@@ -81,8 +88,10 @@ function setDetonateMode(mode)
 	SetString(REG.TOOL_DETONATE_MODE, mode)
 end
 
-function saveSpacing()
+-- the ones that are the same for all presets
+function saveSliders()
 	SetString(REG.TOOL_SPACING, bombSpacing.value)
+	SetString(REG.TOOL_HUMIDITY, humidity.value)
 end
 
 function canInteract(checkCanUseTool, checkInVehicle)

@@ -3,6 +3,7 @@
 #include "HSVRGB.lua"
 #include "OptionSet.lua"
 #include "Air.lua"
+#include "Waves.lua"
 
 -- sounds used. Don't ask about the toilet.
 boomSound = LoadSound("MOD/snd/toiletBoom.ogg")
@@ -66,7 +67,9 @@ function detonate(bomb)
 	local values = bombValues()
 	-- Teardown itself is what's best at breaking things in to loose pieces
 	if values.BLAST_SIZE > 0 then Explosion(pos, values.BLAST_SIZE) end
-	explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), bombSpacing.value == 0 and #toDetonate - 1 or 0)
+	if explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), bombSpacing.value == 0 and #toDetonate - 1 or 0) then
+		startWave(pos, TOOL.fuel.value, TOOL.force.value, TOOL.damage.value, TOOL.wind.value)
+	end
 	PlaySound(boomSound, pos, 5)
 	PlaySound(rumbleSound, pos, 5)
 	return true

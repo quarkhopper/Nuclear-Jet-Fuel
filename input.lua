@@ -83,6 +83,7 @@ function handleInput(dt)
 		if InputPressed(KEY.CLEAR.key) then
 			clearBombs()
 			clearAirs()
+			waves = {}
 			relightSpots = {}
 		end
 
