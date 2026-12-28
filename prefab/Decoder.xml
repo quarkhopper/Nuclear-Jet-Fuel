@@ -5,4 +5,4 @@
 			<joint id_="556631232" name="attach" pos="0.0 0.0 0.0" size="0.6" rotstrength="1" rotspring="1" collide="false"/>
 		</body>
 	</group>
-</prefab>
+</prefab>

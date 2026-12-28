@@ -1,0 +1,136 @@
+#include "Defs.lua"
+#include "Utils.lua"
+#include "HSVRGB.lua"
+#include "Air.lua"
+
+-- sounds used. Don't ask about the toilet.
+boomSound = LoadSound("MOD/snd/toiletBoom.ogg")
+rumbleSound = LoadSound("MOD/snd/rumble.ogg")
+
+DETONATION_GAP = 20 -- ticks, the least between bombs that wait for each other
+
+bombs = {} -- any shape that can explode
+toDetonate = {} -- the ones that go off when it's their turn
+mostBurning = 0 -- the most bits of fuel that were on fire since the last detonation
+ticksSinceDetonation = 0
+-- dir is away from the surface that it sticks to, if there is any
+function createBomb(shape, dir)
+	return {shape = shape, dir = dir}
+end
+
+function clearBombs()
+	local shapes = FindShapes("decoder", true)
+	for i=1, #shapes do Delete(shapes[i]) end
+	bombs, toDetonate = {}, {}
+end
+
+function detonateAll(reverse)
+	local armed = reverse and reverseTable(bombs) or bombs
+	for i=1, #armed do toDetonate[#toDetonate + 1] = armed[i] end
+	bombs = {}
+end
+
+-- Bombs that get broken go off too
+function scanBrokenTick()
+	local unbroken = {}
+	for i=1, #bombs do
+		local list = IsShapeBroken(bombs[i].shape) and toDetonate or unbroken
+		list[#list + 1] = bombs[i]
+	end
+	bombs = unbroken
+end
+
+function detonationTick()
+	mostBurning = math.max(mostBurning, airBurning())
+	ticksSinceDetonation = ticksSinceDetonation + 1
+	while #toDetonate > 0 and isFireLowEnough() and detonate(toDetonate[1]) do
+		table.remove(toDetonate, 1)
+		mostBurning, ticksSinceDetonation = 0, 0
+	end
+end
+
+-- The next bomb can wait until the fire has died down to a part of what it was. A new explosion starts small
+-- and grows, so that takes at least a moment.
+function isFireLowEnough()
+	local part = TOOL.wait.value / 100
+	if part < 0 or airBurning() == 0 and ticksSinceDetonation > 5 then return true end
+	return ticksSinceDetonation > DETONATION_GAP and airBurning() <= mostBurning * part
+end
+
+-- Returns false when it has to wait until there's room for it
+function detonate(bomb)
+	local pos = get_shape_center(bomb.shape)
+	if pos == nil then return true end -- completely destroyed
+	if not airHasRoom(pos) then return false end
+	-- a bit away from what it sticks to
+	if bomb.dir ~= nil then pos = VecAdd(pos, VecScale(bomb.dir, 0.3)) end
+	if HasTag(bomb.shape, "decoder") then
+		Delete(bomb.shape)
+	end
+	local values = bombValues()
+	-- Teardown itself is what's best at breaking things in to loose pieces
+	if values.BLAST_SIZE > 0 then Explosion(pos, values.BLAST_SIZE) end
+	explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), #toDetonate - 1)
+	PlaySound(boomSound, pos, 5)
+	PlaySound(rumbleSound, pos, 5)
+	return true
+end
+
+-- What the options mean for the air. With all of them at 1 it's what's in AIR.
+function bombValues()
+	local min, max = math.min, math.max
+	local force, speed, soot, fires = TOOL.force.value, max(TOOL.burnSpeed.value, 0.05), TOOL.soot.value, TOOL.fires.value
+	-- How large it gets, 1 is the default. The larger it is the slower it cools, because there's less outside for all that's
+	-- inside. That gives it the time to roll up in to a ring.
+	local size = max((TOOL.fuel.value * (force + 1) / 2500) ^ (1 / 3), 1)
+	local slower = size ^ 1.25
+	local cooling = max(TOOL.cooling.value, 0.05) / slower
+	local values = {
+		-- about as many cells for any size, so a large one isn't slower
+		CELL = min(size, 2.5),
+		-- and the more even it is, small ones are choppy
+		ROUGH = AIR.ROUGH / size ^ 3,
+		-- the bang doesn't grow as much as the fire does, it would blow the ring apart
+		GAS = AIR.GAS * force / size ^ 0.5,
+		-- a small one is over sooner, that's why it still has some force
+		RELEASE = AIR.RELEASE * (TOOL.fuel.value / 2000) ^ (1 / 3) / max(force, 0.3) ^ 0.5,
+		BURN = AIR.BURN * speed,
+		OXYGEN = AIR.OXYGEN * TOOL.airNeeded.value,
+		HEAT = AIR.HEAT * TOOL.heat.value,
+		SHINE = AIR.SHINE * cooling,
+		COOLING = AIR.COOLING * cooling,
+		-- trapped fire has to go out some time, so the option doesn't change that as much
+		LATE = AIR.LATE * slower / max(TOOL.cooling.value, 0.05) ^ 0.3,
+		LATE_COOLING = AIR.LATE_COOLING / slower,
+		SOOT = min(AIR.SOOT * soot, 0.8),
+		RICH = AIR.RICH * soot,
+		VEINS = AIR.VEINS * min(soot, 1),
+		SMOKE_LIFE = TOOL.smokeLife.value * size,
+		SHINING = AIR.SHINING * TOOL.brightness.value,
+		LIGHT = TOOL.light.value,
+		BITS = AIR.BITS * TOOL.detail.value,
+		MOST_BITS = AIR.MOST_BITS * TOOL.detail.value,
+		HOLE = AIR.HOLE * TOOL.damage.value,
+		-- from 0.5 to 4 is what Teardown can do
+		BLAST_SIZE = TOOL.damage.value > 0 and min(max(2.34 * (TOOL.fuel.value * (force + 1) / 2500) ^ (1 / 3) * TOOL.damage.value, 0.5), 4) or 0,
+		WIND = AIR.WIND * TOOL.wind.value,
+		BURNS = AIR.BURNS * fires,
+		MOST_BURNS = AIR.MOST_BURNS * fires,
+		HOT = AIR.HOT * fires,
+		HOT_RANGE = AIR.HOT_RANGE * max(fires, 1) ^ 0.5,
+		HURT = AIR.HURT * TOOL.hurt.value,
+		HURT_RANGE = TOOL.hurtRange.value
+	}
+	-- and what's different about the gravity, the same for any bomb
+	local mode = GRAVITY_MODES[gravityMode]
+	for key, value in pairs(mode.values) do values[key] = value end
+	for key, scale in pairs(mode.scales) do values[key] = values[key] * scale end
+	return values
+end
+
+function getIndexByShape(shape, list)
+	for i=1, #list do
+		if list[i].shape == shape then return i end
+	end
+	return nil
+end

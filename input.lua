@@ -1,9 +1,7 @@
 #include "script/Utils.lua"
 #include "script/Defs.lua"
-#include "script/Types.lua"
-#include "script/GameOptions.lua"
-#include "script/Init.lua"
-#include "script/Simulation.lua"
+#include "script/OptionSet.lua"
+#include "script/Bombs.lua"
 
 plantRate = 0.3
 plantTimer = 0
@@ -49,17 +47,14 @@ function handleInput(dt)
 			then
 				if plantMode == PLANT_DROP then
 					local drop_pos = VecAdd(camera.pos, VecScale(shoot_dir, 2))
-					local bomb = createBombInst(Spawn("MOD/prefab/Decoder.xml", Transform(drop_pos), false, false)[2])
-					table.insert(bombs, bomb)
+					table.insert(bombs, createBomb(Spawn("MOD/prefab/Decoder.xml", Transform(drop_pos), false, false)[2]))
 					plantTimer = plantRate
 				elseif hit then
 					if plantMode == PLANT_STICK then
 						-- stick it to a surface
 						local normal_q = quat_between_vecs(Vec(0,1,0), normal)
 						local drop_pos = VecAdd(camera.pos, VecScale(shoot_dir, dist))
-						local bomb = createBombInst(Spawn("MOD/prefab/Decoder.xml", Transform(drop_pos, normal_q), false, true)[2])
-						bomb.dir = normal
-						table.insert(bombs, bomb)
+						table.insert(bombs, createBomb(Spawn("MOD/prefab/Decoder.xml", Transform(drop_pos, normal_q), false, true)[2], normal))
 						plantTimer = plantRate
 					elseif infuseInProgress == false then -- unlocked on key up
 						-- sabotaging a shape
@@ -67,8 +62,7 @@ function handleInput(dt)
 						if index == nil then
 							if not IsShapeBroken(shape) then
 								-- infuse it
-								local bomb = createBombInst(shape)
-								table.insert(bombs, bomb)
+								table.insert(bombs, createBomb(shape))
 								infuseInProgress = true
 							end
 						else
@@ -87,18 +81,13 @@ function handleInput(dt)
 		-- commands you CAN do in a vehicle
 
 		if InputPressed(KEY.CLEAR.key) then
-			-- clear all bombs
-			local shapes = FindShapes("decoder", true)
-			for i=1, #shapes do
-				local shape = shapes[i]
-				Delete(shape)
-			end
-			bombs = {}
-			toDetonate = {}
-			allSparks = {}
+			clearBombs()
+			clearAirs()
 			relightSpots = {}
-			puffs = {}
-			stopTests()
+		end
+
+		if InputPressed(KEY.ZERO_G.key) then
+			setGravityMode(gravityMode % #GRAVITY_MODES + 1)
 		end
 
 		if InputPressed(KEY.NEXT_PRESET.key) then
@@ -111,20 +100,6 @@ function handleInput(dt)
 
 		if InputPressed(KEY.DETONATE_MODE.key) then
 			setDetonateMode(detonateMode % #DETONATE_MODES + 1)
-		end
-
-		if InputPressed(KEY.TEST.key) then
-			nextTestStep()
-		end
-		if InputPressed("rightarrow") then switchTest(1) end
-		if InputPressed("leftarrow") then switchTest(-1) end
-
-		if InputPressed(KEY.GRID.key) then
-			switchGrid()
-		end
-
-		if InputPressed(KEY.SMOOTH.key) then
-			setSmoothPuffs(not smoothPuffs)
 		end
 
 		if InputPressed(KEY.DETONATE.key) and

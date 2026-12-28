@@ -1,20 +1,54 @@
 #include "Defs.lua"
 #include "Utils.lua"
 
--- What the air does to everything around it. It breaks what it pushes on harder than that can take, and
--- blows objects away. Then it looks again how open it is there, so it gets out where something broke.
+-- What the air does to everything around it. It breaks windows and leaves, and blows objects away. Walls are for the explosion
+-- of Teardown itself that every bomb has, see detonate. Then it looks again how open it is there, so it gets out.
 
--- How hard the air has to push to break something thin, what's not in here is like wood
-AIR_STRENGTH = {glass = 150, foliage = 300, dirt = 1500, masonry = 4000, metal = 4000, hardmasonry = 15000, hardmetal = 15000, 
-	heavymetal = 1e9, rock = 1e9, unphysical = 1e9}
+-- How hard the air has to push to break something, what's not in here stays
+AIR_STRENGTH = {glass = 150, foliage = 300}
+
+AIR_FIREPROOF = {glass = true, dirt = true, masonry = true, metal = true, hardmasonry = true, hardmetal = true, heavymetal = true,
+	rock = true, ice = true, unphysical = true}
 
 function damageTick(step)
-	breakWalls()
-	blowObjects(step)
+	if AIR.HOLE > 0 then
+		breakWindows()
+		burstTanks()
+	end
+	if AIR.WIND > 0 or AIR.GRAVITY ~= 1 then
+		blowObjects(step)
+		blowPlayer(step)
+	end
+	-- where a bomb just made a hole in something, as soon as that's there
+	for i=#air.blasts, 1, -1 do
+		if air.blasts[i].time < air.time then changedAround(air.blasts[i].point, table.remove(air.blasts, i).size * 1.5) end
+	end
 	lookAgain()
-	local eye = GetPlayerCameraTransform().pos
-	local index = airIndex(eye[1], eye[2], eye[3])
-	if index and air.heat[index] > 0.2 then SetPlayerHealth(GetPlayerHealth() - AIR.HURT * air.heat[index] * step) end
+	heatSurfaces()
+	if AIR.HURT > 0 then hurtPlayer() end
+end
+
+-- Flames hurt within a range, the closer the more. Not through a wall.
+function hurtPlayer()
+	local range = AIR.HURT_RANGE
+	local player = GetPlayerTransform().pos
+	local x, y, z = player[1], player[2] + 1, player[3]
+	local bits, sqrt = air.bits, math.sqrt
+	local total, nearest, closest = 0, range, nil
+	for i=1, #bits do
+		local bit = bits[i]
+		if bit.heat > 0.2 and bit.start < air.time then
+			local dx, dy, dz = bit.x - x, bit.y - y, bit.z - z
+			if dx < range and dx > -range and dy < range and dy > -range and dz < range and dz > -range then
+				local dist = sqrt(dx * dx + dy * dy + dz * dz)
+				if dist < range then total = total + 1 - sqrt(dist / range) end
+				if dist < nearest then nearest, closest = dist, bit end
+			end
+		end
+	end
+	if total == 0 or closest == nil then return end
+	if nearest > 0.3 and airRay(Vec(x, y, z), Vec((closest.x - x) / nearest, (closest.y - y) / nearest, (closest.z - z) / nearest), nearest - 0.2) then return end
+	SetPlayerHealth(math.max(GetPlayerHealth() - total * AIR.HURT, 0))
 end
 
 -- the cell that a place is in, or nil when that's not in use
@@ -26,15 +60,15 @@ function airIndex(x, y, z)
 	return x + (y - 1) * AIR.WIDE + (z - 1) * AIR.WIDE * AIR.HIGH
 end
 
-function breakWalls()
+function breakWindows()
 	local a = air
-	local random, min, sqrt = math.random, math.min, math.sqrt
+	local random, min = math.random, math.min
 	local wide, high, layer, cell = AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH, AIR.CELL
 	local pressure, walls, share, weakest = a.pressure, a.walls, a.share, AIR_STRENGTH.glass
 	-- the way out, where that's open compared to the cell, and what's on the other side
 	local sides = {
-		{1, 0, 0, a.openX, 1, 1}, {-1, 0, 0, a.openX, 0, -1}, 
-		{0, 1, 0, a.openY, wide, wide}, {0, -1, 0, a.openY, 0, -wide}, 
+		{1, 0, 0, a.openX, 1, 1}, {-1, 0, 0, a.openX, 0, -1},
+		{0, 1, 0, a.openY, wide, wide}, {0, -1, 0, a.openY, 0, -wide},
 		{0, 0, 1, a.openZ, layer, layer}, {0, 0, -1, a.openZ, 0, -layer}
 	}
 	local found = {}
@@ -48,17 +82,19 @@ function breakWalls()
 						local other = i + side[6]
 						local push = pressure[i] - (share[other] > 0 and pressure[other] or 0)
 						if push > weakest then
-							found[#found + 1] = {x = i - row, y = y, z = z, side = side, push = push, order = push * random()}
+							-- windows have air on the other side
+							local order = random() * (share[other] > 0 and 1 or 0.2)
+							found[#found + 1] = {x = i - row, y = y, z = z, side = side, push = push, order = order}
 						end
 					end
 				end
 			end
 		end
 	end end
-	-- where it pushes hardest most of the time, but not all in the same place
+	-- not enough time to look at all of them
 	table.sort(found, function(one, two) return one.order > two.order end)
 	local holes = 0
-	for f=1, min(#found, AIR.HOLES * 4) do
+	for f=1, min(#found, AIR.HOLES * 6) do
 		if holes == AIR.HOLES then break end
 		local at = found[f]
 		local side, push = at.side, at.push
@@ -71,29 +107,53 @@ function breakWalls()
 		local hit, dist, _, shape = airRay(pos, dir, cell * 1.2)
 		if hit then
 			local point = VecAdd(pos, VecScale(dir, dist))
-			-- the same the other way, for how thick it is. Something thick is a lot stronger than something 
-			-- thin, and the ground has nowhere to go.
-			local thick = 1
-			local other, gap = airRay(VecAdd(point, dir), VecScale(dir, -1), 1)
-			if other then thick = 1 - gap end
-			push = push / (1 + AIR.THICK * thick * thick)
-			local material = GetShapeMaterialAtPosition(shape, VecAdd(point, VecScale(dir, 0.05)))
-			local soft = holeSize(push, min(AIR_STRENGTH[material] or AIR.WOOD, AIR.WOOD))
-			if push > (AIR_STRENGTH[material] or AIR.WOOD) and MakeHole(point, soft, min(holeSize(push, AIR_STRENGTH.masonry), soft), min(holeSize(push, AIR_STRENGTH.hardmasonry), soft)) > 0 then
-				holes = holes + 1
-				-- it can be in more than one block
-				for corner=0, 7 do
-					local dx, dy, dz = corner % 2 * 2 - 1, math.floor(corner / 2) % 2 * 2 - 1, math.floor(corner / 4) * 2 - 1
-					wallChanged(point[1] + dx * soft, point[2] + dy * soft, point[3] + dz * soft)
+			local strength = AIR_STRENGTH[GetShapeMaterialAtPosition(shape, VecAdd(point, VecScale(dir, 0.05)))]
+			if strength ~= nil and push > strength then
+				-- a lot harder than it can take breaks it over the whole side of a cell
+				local size = min(AIR.HOLE * math.sqrt(push / strength), AIR.MOST_HOLE) * cell
+				if MakeHole(point, size) > 0 then
+					holes = holes + 1
+					changedAround(point, size)
 				end
 			end
 		end
 	end
 end
 
-function holeSize(push, strength)
-	if push < strength then return 0 end
-	return math.min(AIR.HOLE * math.sqrt(push / strength), AIR.MOST_HOLE)
+-- Teardown lets things like propane tanks explode when they get damaged. When the shock wave or the wind is strong enough
+-- there it dents them, and Teardown does the rest.
+function burstTanks()
+	local a = air
+	for _, shape in ipairs(FindShapes("explosive", true)) do
+		local low, high = GetShapeBounds(shape)
+		local middle = VecScale(VecAdd(low, high), 0.5)
+		-- the hardest push in the cells around it, because its own may be closed
+		local most = 0
+		for side=0, 6 do
+			local pos = VecCopy(middle)
+			if side > 0 then
+				local axis = (side - 1) % 3 + 1
+				pos[axis] = pos[axis] + (side > 3 and 1 or -1) * (high[axis] - low[axis] + AIR.CELL) / 2
+			end
+			local i = airIndex(pos[1], pos[2], pos[3])
+			if i ~= nil and a.share[i] > 0 then
+				most = math.max(most, a.pressure[i] + 0.6 * (a.midU[i] ^ 2 + a.midV[i] ^ 2 + a.midW[i] ^ 2))
+			end
+		end
+		if most > AIR.BURST then
+			local hit, point = GetShapeClosestPoint(shape, VecAdd(middle, random_vec(10)))
+			if hit then MakeHole(point, 0.4, 0.4, 0.4) end
+		end
+	end
+end
+
+-- all blocks that something this far around a place can be in
+function changedAround(point, far)
+	local block = AIR_BLOCK * AIR.CELL
+	local steps = math.ceil(far * 2 / block)
+	for x=0, steps do for y=0, steps do for z=0, steps do
+		wallChanged(point[1] + far * (2 * x / steps - 1), point[2] + far * (2 * y / steps - 1), point[3] + far * (2 * z / steps - 1))
+	end end end
 end
 
 -- Has to look there again
@@ -118,7 +178,7 @@ end
 -- later.
 function lookAgain()
 	local a = air
-	local wide, high, block, min, max = AIR.WIDE, AIR.HIGH, AIR_BLOCK, math.min, math.max
+	local block, min, max = AIR_BLOCK, math.min, math.max
 	local later = {}
 	for i=1, max(#a.changed, 1) do
 		local at = a.changed[i]
@@ -133,7 +193,7 @@ function lookAgain()
 				at.changed = false
 				findBlockWalls(at)
 				-- the cells next to it share a side with it
-				shareAir(max(at.x - 1, a.x0 + 1), min(at.x + block, a.x1 - 1), max(at.y - 1, a.y0 + 1), min(at.y + block, a.y1 - 1), 
+				shareAir(max(at.x - 1, a.x0 + 1), min(at.x + block, a.x1 - 1), max(at.y - 1, a.y0 + 1), min(at.y + block, a.y1 - 1),
 					max(at.z - 1, a.z0 + 1), min(at.z + block, a.z1 - 1))
 			end
 		end
@@ -141,54 +201,66 @@ function lookAgain()
 	a.changed = later
 end
 
--- Wind takes objects along, and they go to where there's less pressure. Large ones catch more of it, 
--- heavy ones need more.
+-- What the air does to something of this size and speed. Wind takes it along, and it goes to where there's less
+-- pressure. Large things catch more of it. Returns an impulse, or nil when there's no air around it.
+function airPush(low, high, velocity, step)
+	local a = air
+	local cell = AIR.CELL
+	local size = VecSub(high, low)
+	local middle = VecScale(VecAdd(low, high), 0.5)
+	-- the air right around it
+	local count, windX, windY, windZ, push = 0, 0, 0, 0, Vec(0, 0, 0)
+	for axis=1, 3 do
+		for side=-1, 1, 2 do
+			local pos = VecCopy(middle)
+			pos[axis] = pos[axis] + side * (size[axis] + cell) / 2
+			local i = airIndex(pos[1], pos[2], pos[3])
+			if i ~= nil and a.share[i] > 0 then
+				count = count + 1
+				windX, windY, windZ = windX + a.midU[i], windY + a.midV[i], windZ + a.midW[i]
+				push[axis] = push[axis] - side * a.pressure[i]
+			end
+		end
+	end
+	if count == 0 then return nil end
+	local x, y, z = windX / count - velocity[1], windY / count - velocity[2], windZ / count - velocity[3]
+	local speed = math.sqrt(x * x + y * y + z * z)
+	local sideX, sideY, sideZ = size[2] * size[3], size[1] * size[3], size[1] * size[2]
+	-- over the length of the object, that's less when it's smaller than a cell
+	local part = Vec(size[1] / (size[1] + cell), size[2] / (size[2] + cell), size[3] / (size[3] + cell))
+	local force = AIR.WIND * 1.2 * step
+	return Vec(force * sideX * (speed * x / 2 + push[1] * part[1]), force * sideY * (speed * y / 2 + push[2] * part[2]), force * sideZ * (speed * z / 2 + push[3] * part[3])), middle, size
+end
+
+-- how much of it there can be, to not go faster than the limit
+function limitPush(impulse, mass, velocity, fastest)
+	local faster = VecLength(impulse) / mass
+	if VecLength(VecAdd(velocity, VecScale(impulse, 1 / mass))) <= fastest then return impulse end
+	return VecScale(impulse, math.min(math.max(fastest - VecLength(velocity), 0) / faster, 1))
+end
+
 function blowObjects(step)
 	local a = air
-	local cell, min, max, sqrt = AIR.CELL, math.min, math.max, math.sqrt
-	if a.highX == 0 then return end
+	local cell = AIR.CELL
 	QueryRequire("physical dynamic")
 	local bodies = QueryAabbBodies(Vec(a.x + a.x0 * cell, a.y + a.y0 * cell, a.z + a.z0 * cell), Vec(a.x + a.x1 * cell, a.y + a.y1 * cell, a.z + a.z1 * cell))
 	-- with a lot of debris they take turns, and then get more at once
-	local turns = math.ceil(#bodies / AIR.MOST_BODIES)
-	for b=1 + a.steps % max(turns, 1), #bodies, max(turns, 1) do
+	local turns = math.max(math.ceil(#bodies / AIR.MOST_BODIES), 1)
+	for b=1 + a.steps % turns, #bodies, turns do
 		local body = bodies[b]
 		local low, high = GetBodyBounds(body)
-		local size = VecSub(high, low)
-		local middle = VecScale(VecAdd(low, high), 0.5)
-		-- the air right around it
-		local count, windX, windY, windZ, push = 0, 0, 0, 0, Vec(0, 0, 0)
-		for axis=1, 3 do
-			for side=-1, 1, 2 do
-				local pos = VecCopy(middle)
-				pos[axis] = pos[axis] + side * (size[axis] + cell) / 2
-				local i = airIndex(pos[1], pos[2], pos[3])
-				if i ~= nil and a.share[i] > 0 then
-					count = count + 1
-					windX, windY, windZ = windX + a.midU[i], windY + a.midV[i], windZ + a.midW[i]
-					push[axis] = push[axis] - side * a.pressure[i]
-				end
+		local mass, velocity = GetBodyMass(body), GetBodyVelocity(body)
+		local impulse, middle, size = airPush(low, high, velocity, step * turns)
+		if impulse ~= nil and mass > 0 then
+			local pushed = VecLength(impulse) > 0.1 * mass
+			-- what's lying still stays there until something moves it
+			if AIR.GRAVITY ~= 1 and (pushed or IsBodyActive(body)) then
+				ApplyBodyImpulse(body, TransformToParentPoint(GetBodyTransform(body), GetBodyCenterOfMass(body)), weightless(mass, step * turns))
 			end
-		end
-		local mass = GetBodyMass(body)
-		if count > 0 and mass > 0 then
-			local velocity = GetBodyVelocity(body)
-			local x, y, z = windX / count - velocity[1], windY / count - velocity[2], windZ / count - velocity[3]
-			local speed = sqrt(x * x + y * y + z * z)
-			local sideX, sideY, sideZ = size[2] * size[3], size[1] * size[3], size[1] * size[2]
-			-- over the length of the object, that's less when it's smaller than a cell
-			local part = Vec(size[1] / (size[1] + cell), size[2] / (size[2] + cell), size[3] / (size[3] + cell))
-			local force = AIR.WIND * 1.2 * step * turns
-			local impulse = Vec(force * sideX * (speed * x / 2 + push[1] * part[1]), force * sideY * (speed * y / 2 + push[2] * part[2]), force * sideZ * (speed * z / 2 + push[3] * part[3]))
-			local faster = VecLength(impulse) / mass
-			if faster > 0.1 then
-				-- never faster than the limit
-				local after = VecLength(VecAdd(velocity, VecScale(impulse, 1 / mass)))
-				local room = max(AIR.FASTEST - VecLength(velocity), 0)
-				if after > AIR.FASTEST then impulse = VecScale(impulse, min(room / faster, 1)) end
+			if pushed then
 				-- not exactly in the middle, so it tumbles
 				local spot = Vec(middle[1] + (math.random() - 0.5) * size[1] / 2, middle[2] + (math.random() - 0.5) * size[2] / 2, middle[3] + (math.random() - 0.5) * size[3] / 2)
-				ApplyBodyImpulse(body, spot, impulse)
+				ApplyBodyImpulse(body, spot, limitPush(impulse, mass, velocity, AIR.FASTEST))
 			end
 			-- a large one can be a wall for the air, so look again where it was and where it is now
 			if size[1] + size[2] + size[3] > 2 * cell and VecLength(velocity) > 1 then
@@ -199,6 +271,44 @@ function blowObjects(step)
 					a.changed[#a.changed + 1] = was
 				end
 				a.bodies[body] = now
+			end
+		end
+	end
+end
+
+-- the impulse that takes away gravity, or a part of it
+function weightless(mass, step)
+	return VecScale(GetGravity(), (AIR.GRAVITY - 1) * mass * step)
+end
+
+function blowPlayer(step)
+	if GetPlayerVehicle() ~= 0 then return end
+	local pos, velocity = GetPlayerTransform().pos, GetPlayerVelocity()
+	local impulse = airPush(Vec(pos[1] - 0.3, pos[2], pos[3] - 0.3), Vec(pos[1] + 0.3, pos[2] + 1.8, pos[3] + 0.3), velocity, step)
+	if impulse == nil then return end
+	if AIR.GRAVITY ~= 1 and not IsPlayerGrounded() then
+		velocity = VecAdd(velocity, weightless(1, step))
+		SetPlayerVelocity(velocity)
+	end
+	-- off the ground, or the feet hold on right away
+	impulse[2] = impulse[2] + 0.3 * math.sqrt(impulse[1] * impulse[1] + impulse[3] * impulse[3])
+	if VecLength(impulse) < 0.3 * AIR.PLAYER_MASS then return end
+	impulse = limitPush(impulse, AIR.PLAYER_MASS, velocity, AIR.PLAYER_FASTEST)
+	SetPlayerVelocity(VecAdd(velocity, VecScale(impulse, 1 / AIR.PLAYER_MASS)))
+end
+
+-- Fire doesn't have to touch something to light it
+function heatSurfaces()
+	local bits = air.bits
+	for i=1, #bits > 0 and AIR.HOT or 0 do
+		local bit = bits[math.random(#bits)]
+		if bit.heat > 0.4 and bit.start < air.time then
+			local pos, dir = Vec(bit.x, bit.y, bit.z), VecNormalize(random_vec(1))
+			local hit, dist, _, shape = airRay(pos, dir, AIR.HOT_RANGE)
+			if hit and dist > 0 and #fireSpots < AIR.MOST_BURNS then
+				local point = VecAdd(pos, VecScale(dir, dist))
+				local material = GetShapeMaterialAtPosition(shape, VecAdd(point, VecScale(dir, 0.05)))
+				if not AIR_FIREPROOF[material] then fireSpots[#fireSpots + 1] = point end
 			end
 		end
 	end

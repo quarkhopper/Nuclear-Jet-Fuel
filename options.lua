@@ -1,8 +1,6 @@
 #include "script/Utils.lua"
 #include "script/Defs.lua"
-#include "script/Types.lua"
-#include "script/GameOptions.lua"
-#include "script/Init.lua"
+#include "script/OptionSet.lua"
 
 updating_key = nil -- the keybind waiting for a new key
 keys_released = false
@@ -93,7 +91,7 @@ function read_new_key()
 end
 
 function key_button(text, width, highlight)
-	local pressed = false
+	local pressed
 	UiPush()
 		UiAlign("center middle")
 		if highlight then

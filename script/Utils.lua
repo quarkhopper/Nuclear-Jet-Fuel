@@ -43,10 +43,6 @@ function random_vec_component(magnitude)
 	return (math.random() * magnitude * 2) - magnitude
 end
 
-function vary_by_percentage(value, variation)
-	return value + (value * random_vec_component(variation))
-end
-
 function quat_between_vecs(v1, v2)
     local a = VecCross(v1, v2)
     local w = (VecLength(v1)^2 * VecLength(v2)^2) ^ 0.5 + VecDot(v1, v2)
@@ -69,14 +65,6 @@ function round_to_place(value, place)
 	return rounded / multiplier
 end
 
-function copyTable(t)
-	local copy = {}
-	for i=1, #t do
-		table.insert(copy, t[i])
-	end
-	return copy
-end
-
 function reverseTable(t)
 	local reversed = {}
 	for i=1, #t do
@@ -84,6 +72,3 @@ function reverseTable(t)
 	end
 	return reversed
 end
-
-
-	

@@ -1,18 +1,17 @@
 #include "script/Utils.lua"
 #include "script/Defs.lua"
-#include "script/Types.lua"
-#include "script/GameOptions.lua"
-#include "script/Init.lua"
-#include "script/Simulation.lua"
+#include "script/OptionSet.lua"
+#include "script/Bombs.lua"
 #include "script/Presets.lua"
 
 -- One screen: presets on the left, options of the preset in use on the right.
+LEGEND_TEXT_SIZE = 20
 MENU = {}
 MENU.WIDTH = 1400
 MENU.HEIGHT = 940
 MENU.SIDE_WIDTH = 310
 MENU.ROW_HEIGHT = 44
-MENU.ROWS_PER_PAGE = 14
+MENU.ROWS_PER_PAGE = 10
 
 menuPage = 1
 menuMessage = ""
@@ -28,8 +27,6 @@ function draw()
 	if not canInteract(false, true) then return end
 	if editingOptions then drawMenu() end
 	drawLegend()
-	drawTest()
-	drawGridNames()
 end
 
 -------------------------------------------------
@@ -39,26 +36,24 @@ end
 function drawLegend()
 	if editingOptions then return end
 	UiPush()
-		UiFont("bold.ttf", UI.LEGEND_TEXT_SIZE)
+		UiFont("bold.ttf", LEGEND_TEXT_SIZE)
 		UiTextOutline(0,0,0,1,0.5)
 		UiColor(1,1,1)
 		UiAlign("left")
 		UiPush()
-			UiTranslate(10, UI.LEGEND_TEXT_SIZE + 10)
+			UiTranslate(10, LEGEND_TEXT_SIZE + 10)
 			drawLegendLine(KEY.PLANT, "Plant: "..PLANT_MODES[plantMode].name)
 			drawLegendLine(KEY.DETONATE, "Detonate: "..DETONATE_MODES[detonateMode].name)
 			drawLegendLine(KEY.OPTIONS, "Menu")
 			drawLegendLine(KEY.NEXT_PRESET, "Next preset")
 			drawLegendLine(KEY.PLANT_MODE, "Change how to plant")
 			drawLegendLine(KEY.DETONATE_MODE, "Change how to detonate")
-			drawLegendLine(KEY.SMOOTH, "Smoke: "..(smoothPuffs and "Smooth" or "Particles"))
-			drawLegendLine(KEY.TEST, "Test series: choose the place, start, stop")
-			drawLegendLine(KEY.GRID, "Test grid: show and hide")
+			drawLegendLine(KEY.ZERO_G, "Gravity: "..GRAVITY_MODES[gravityMode].name)
 			drawLegendLine(KEY.CLEAR, "Clear all bombs and fire")
 		UiPop()
 		UiPush()
 			UiTranslate(10, UiHeight() - 10)
-			UiText("Bombs: "..(#bombs + #toDetonate).."   Sparks: "..#allSparks)
+			UiText("Bombs: "..(#bombs + #toDetonate))
 		UiPop()
 		UiPush()
 			UiAlign("center")
@@ -66,7 +61,7 @@ function drawLegend()
 			UiTranslate(UiCenter(), UiHeight() - 75)
 			-- bigger for a moment after switching
 			UiFont("bold.ttf", presetFlash > 0 and 40 or 24)
-			UiText(activePreset.name)
+			UiText(activePreset.name..(gravityMode == GRAVITY_ZERO and " - Zero G" or ""))
 		UiPop()
 	UiPop()
 end
@@ -80,7 +75,7 @@ function drawLegendLine(keybind, text)
 		UiTranslate(75, 0)
 		UiText(text)
 	UiPop()
-	UiTranslate(0, UI.LEGEND_TEXT_SIZE + 4)
+	UiTranslate(0, LEGEND_TEXT_SIZE + 4)
 end
 
 -------------------------------------------------
@@ -130,7 +125,9 @@ function drawMenu()
 			drawOptionRows()
 		UiPop()
 		UiPush()
-			UiTranslate(MENU.SIDE_WIDTH + 30, 768)
+			UiTranslate(MENU.SIDE_WIDTH + 30, 722)
+			drawModeRow("Gravity", GRAVITY_MODES, gravityMode, setGravityMode)
+			UiTranslate(0, 46)
 			drawModeRow("Planting", PLANT_MODES, plantMode, setPlantMode)
 			UiTranslate(0, 46)
 			drawModeRow("Detonating", DETONATE_MODES, detonateMode, setDetonateMode)
@@ -206,14 +203,6 @@ function drawMenuHeader()
 		UiTranslate(0, 36)
 		menuText(activePreset.description, 18)
 	UiPop()
-	UiPush()
-		UiTranslate(930, 45)
-		if menuButton(showAllOptions and "Fewer options" or "All options", 180, 36, 0.3, 0.3, 0.36) then
-			finishTyping()
-			showAllOptions = not showAllOptions
-			menuPage = 1
-		end
-	UiPop()
 	local pages = menuPageCount()
 	if pages > 1 then
 		UiPush()
@@ -228,7 +217,7 @@ function drawMenuHeader()
 end
 
 function menuPageCount()
-	return math.ceil(#getShownOptions() / MENU.ROWS_PER_PAGE)
+	return math.ceil(#OPTIONS / MENU.ROWS_PER_PAGE)
 end
 
 -- goes around at both ends
@@ -238,7 +227,7 @@ function changeMenuPage(direction)
 end
 
 function drawOptionRows()
-	local shown = getShownOptions()
+	local shown = TOOL.options
 	local first = (menuPage - 1) * MENU.ROWS_PER_PAGE + 1
 	for i = first, math.min(first + MENU.ROWS_PER_PAGE - 1, #shown) do
 		drawOptionRow(shown[i])
@@ -262,29 +251,26 @@ function drawOptionRow(option)
 		return
 	end
 
-	-- colors and directions have three parts
-	local isColor = option.type == option_type.color
-	local names = isColor and {"Hue", "Sat", "Val"} or {"X", "Y", "Z"}
+	-- colors have three parts
+	local names = {"Hue", "Sat", "Val"}
 	menuText(option.friendly_name, 17)
 	for part = 1, 3 do
 		UiPush()
 			UiTranslate(190 + (part - 1) * 240, 0)
 			menuText(names[part].." "..round_to_place(tonumber(option.value[part]), 2), 15)
 			UiTranslate(85, 0)
-			local range = isColor and COLOR_RANGES[part] or DIRECTION_RANGE
+			local range = COLOR_RANGES[part]
 			local value = drawSlider(option.key..part, tonumber(option.value[part]), range, 130)
 			if value ~= nil then option.value[part] = value end
 		UiPop()
 	end
-	if isColor then
-		UiPush()
-			UiTranslate(970, 0)
-			local color = HSVToRGB(option.value)
-			UiAlign("center middle")
-			UiColor(color[1], color[2], color[3])
-			UiRect(110, 32)
-		UiPop()
-	end
+	UiPush()
+		UiTranslate(970, 0)
+		local color = HSVToRGB(option.value)
+		UiAlign("center middle")
+		UiColor(color[1], color[2], color[3])
+		UiRect(110, 32)
+	UiPop()
 end
 
 -- Returns the new value while being dragged, otherwise nil. Changes are saved on release.
@@ -520,7 +506,7 @@ end
 
 -- centered on the current position
 function menuButton(text, width, height, r, g, b)
-	local pressed = false
+	local pressed
 	UiPush()
 		UiAlign("center middle")
 		UiColor(r, g, b)

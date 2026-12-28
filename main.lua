@@ -2,21 +2,19 @@
 #include "input.lua"
 #include "script/Utils.lua"
 #include "script/Defs.lua"
-#include "script/Types.lua"
-#include "script/GameOptions.lua"
-#include "script/Init.lua"
-#include "script/Simulation.lua"
-#include "script/Puffs.lua"
-#include "script/Presets.lua"
+#include "script/OptionSet.lua"
 #include "script/Air.lua"
-#include "script/TestSeries.lua"
-#include "script/TestGrid.lua"
+#include "script/AirDamage.lua"
+#include "script/Fires.lua"
+#include "script/Bombs.lua"
+#include "script/Presets.lua"
 
 ------------------------------------------------
 -- INIT
 -------------------------------------------------
 plantMode = PLANT_STICK
 detonateMode = DETONATE_ALL
+gravityMode = GRAVITY_NORMAL
 
 function init()
 	RegisterTool(REG.TOOL_KEY, TOOL_NAME, nil, 5)
@@ -25,11 +23,7 @@ function init()
 
 	loadStartingPreset()
 	loadModes()
-	loadPuffSprites()
-	loadTests()
-	whiteSprite = LoadSprite("MOD/img/white.png")
-
-	spawn_sound = LoadSound("MOD/snd/AddGroup.ogg")
+	loadAirPictures()
 end
 
 -------------------------------------------------
@@ -39,13 +33,10 @@ end
 function tick(dt)
 	handleInput(dt)
 	presetFlash = math.max(presetFlash - dt, 0)
-	scanBrokenTick(dt)
-	detonationTick(dt)
-	fireTick(dt)
-	impulseTick(dt)
-	testTick(dt)
+	scanBrokenTick()
+	detonationTick()
 	airTick(dt)
-	gridTick()
+	lightFiresTick()
 	if not canInteract(true, false) then
 		-- anytime the tool is not available or interactable
 		plantTimer = 0.1
@@ -68,6 +59,8 @@ end
 function loadModes()
 	local savedPlant = tonumber(GetString(REG.TOOL_PLANT_MODE))
 	local savedDetonate = tonumber(GetString(REG.TOOL_DETONATE_MODE))
+	local savedGravity = tonumber(GetString(REG.TOOL_GRAVITY_MODE))
+	if savedGravity ~= nil and GRAVITY_MODES[savedGravity] ~= nil then gravityMode = savedGravity end
 	if savedPlant ~= nil and PLANT_MODES[savedPlant] ~= nil then plantMode = savedPlant end
 	if savedDetonate ~= nil and DETONATE_MODES[savedDetonate] ~= nil then detonateMode = savedDetonate end
 end
@@ -75,6 +68,11 @@ end
 function setPlantMode(mode)
 	plantMode = mode
 	SetString(REG.TOOL_PLANT_MODE, mode)
+end
+
+function setGravityMode(mode)
+	gravityMode = mode
+	SetString(REG.TOOL_GRAVITY_MODE, mode)
 end
 
 function setDetonateMode(mode)
