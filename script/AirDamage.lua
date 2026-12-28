@@ -297,18 +297,31 @@ function blowPlayer(step)
 	SetPlayerVelocity(VecAdd(velocity, VecScale(impulse, 1 / AIR.PLAYER_MASS)))
 end
 
--- Fire doesn't have to touch something to light it
+-- Fire doesn't have to touch something to do something to it. Heat goes from random flames in random directions, so the places
+-- where most of the fire is get the most of it. It lights what can burn, and eats away what's close, the hotter the flame is the
+-- more. It's not about what flames touch, because the air takes them along a wall and not in to it.
 function heatSurfaces()
-	local bits = air.bits
-	for i=1, #bits > 0 and AIR.HOT or 0 do
-		local bit = bits[math.random(#bits)]
+	local bits, random, min = air.bits, math.random, math.min
+	local range, bites = AIR.BITE_RANGE * AIR.CELL, 0
+	for i=1, #bits > 0 and AIR.RAYS or 0 do
+		local bit = bits[random(#bits)]
 		if bit.heat > 0.4 and bit.start < air.time then
 			local pos, dir = Vec(bit.x, bit.y, bit.z), VecNormalize(random_vec(1))
-			local hit, dist, _, shape = airRay(pos, dir, AIR.HOT_RANGE)
-			if hit and dist > 0 and #fireSpots < AIR.MOST_BURNS then
+			local hit, dist, _, shape = airRay(pos, dir, i <= AIR.HOT and math.max(range, AIR.HOT_RANGE) or range)
+			if hit and dist > 0 then
 				local point = VecAdd(pos, VecScale(dir, dist))
 				local material = GetShapeMaterialAtPosition(shape, VecAdd(point, VecScale(dir, 0.05)))
-				if not AIR_FIREPROOF[material] then fireSpots[#fireSpots + 1] = point end
+				if i <= AIR.HOT and dist < AIR.HOT_RANGE and #fireSpots < AIR.MOST_BURNS and not AIR_FIREPROOF[material] then fireSpots[#fireSpots + 1] = point end
+				local heat = min(bit.heat / AIR.BITE_HEAT, 1.5)
+				local size = AIR.BITE * AIR.CELL * heat ^ 2
+				-- or it would dig up all of the ground that the fire rolls over
+				if material == "dirt" then size = size * 0.2 end
+				if size > 0 and bites < AIR.BITES and random() > dist / range and MakeHole(point, size, size * 0.75, size * 0.5, true) > 0 then
+					bites = bites + 1
+					Paint(point, size + AIR.BITE_BURN * heat, "explosion")
+					-- once in a step is enough to find out where it's all the way through, looking again takes long
+					if bites == 1 then changedAround(point, size) end
+				end
 			end
 		end
 	end

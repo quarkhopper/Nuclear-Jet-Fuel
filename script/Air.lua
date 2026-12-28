@@ -52,7 +52,13 @@ AIR = {
 	LOOK_AGAIN = 8, -- blocks where it looks again for walls that are gone, each step
 	BURNS = 0.01, -- how often something that fire touches gets burned
 	MOST_BURNS = 6, -- in one step
-	HOT = 4, HOT_RANGE = 4, -- places where the heat sets something on fire each step, and from how many meters away
+	RAYS = 600, -- of heat, in each step
+	HOT = 4, HOT_RANGE = 4, -- how many of those can set something on fire, and from how many meters away
+	BITES = 30, -- how many of them can eat away what they hit
+	BITE = 0.8, BITE_HEAT = 1.1, -- radius in cells for something soft, and how hot the flame has to be for that. Half as hot is
+	-- a quarter of that size. Hard things take less
+	BITE_RANGE = 8, -- the further away the less often, and not at all this many cells away
+	BITE_BURN = 0.4, -- meters around it that get burned black, for the hottest flame
 	HURT = 0.002, -- health that a flame right next to the player takes, each step
 	HURT_RANGE = 5, -- meters
 	PLAYER_MASS = 50, PLAYER_FASTEST = 20, -- kg (less than real, it has to be felt), m/s

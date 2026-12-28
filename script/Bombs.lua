@@ -111,6 +111,7 @@ function bombValues()
 		BITS = AIR.BITS * TOOL.detail.value,
 		MOST_BITS = AIR.MOST_BITS * TOOL.detail.value,
 		HOLE = AIR.HOLE * TOOL.damage.value,
+		BITE = AIR.BITE * TOOL.damage.value,
 		-- from 0.5 to 4 is what Teardown can do
 		BLAST_SIZE = TOOL.damage.value > 0 and min(max(2.34 * (TOOL.fuel.value * (force + 1) / 2500) ^ (1 / 3) * TOOL.damage.value, 0.5), 4) or 0,
 		WIND = AIR.WIND * TOOL.wind.value,

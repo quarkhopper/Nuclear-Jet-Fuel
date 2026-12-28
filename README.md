@@ -43,7 +43,7 @@ Where 1 is the normal value, 2 is twice as much.
 - __Soot__ and __how long smoke lasts__
 - __Fire color__ and __smoke color__
 - __How bright the fire is__, and the __light on everything around it__
-- __How much it breaks__: how large the hole is that it blasts in to walls. More fuel makes that larger too, up to the most that Teardown can do.
+- __How much it breaks__: how large the hole is that it blasts in to walls, and how much the heat eats away. More fuel makes that larger too, up to the most that Teardown can do.
 - __How hard it throws things and you__
 - __How many fires it starts__
 - __How much flames hurt you__, and __from how far away__. Not through a wall.
