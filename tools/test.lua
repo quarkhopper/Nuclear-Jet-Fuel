@@ -127,6 +127,26 @@ tests[#tests + 1] = {"shock wave", function()
 	shove({"force=0"})
 	check(COUNT.tank == 0, "not without force")
 	check(shove({"wind=0"}) == 0, "nothing moves without wind")
+	-- a lot of things, all of them get their part of it. Only the wave, without the air
+	newGame("ground") quick()
+	loadPresetById("default")
+	for i = 1, 400 do
+		local far = 4 + 14 * i / 400
+		addObject(far * math.cos(i * 2.4), 0.35, far * math.sin(i * 2.4), 0.7, 40)
+	end
+	startWave(Vec(0, 0.1, 0), 1000, 1, 1, 1)
+	local before = ApplyBodyImpulse
+	local got, near, far = {}, 0, 0
+	ApplyBodyImpulse = function(i, pos, impulse) got[i] = VecLength(impulse) / 40 before(i, pos, impulse) end
+	frame(20)
+	ApplyBodyImpulse = before
+	local count = 0
+	for i = 1, 400 do
+		if got[i] then count = count + 1 end
+		if i <= 50 then near = near + (got[i] or 0) / 50 elseif i > 350 then far = far + (got[i] or 0) / 50 end
+	end
+	check(count == 400, "the wave shoves everything that it gets to", count)
+	check(near > 2 * far and far > 0.5, "less when it's further away", round(near)..", "..round(far).." m/s")
 	shove({"damage=0"})
 	check(COUNT.explosions == 0 and COUNT.tank == 0, "nothing breaks without damage")
 end}
@@ -176,6 +196,62 @@ tests[#tests + 1] = {"debris", function()
 	end)
 	check(turns <= 8, "sharp turns in the air, in a corridor", turns)
 	check(jumps <= 3, "late jumps, in a corridor", jumps)
+end}
+
+-- With a lot of debris, one thing may not jump while the ones next to it stay where they are. And small things have to rain down.
+tests[#tests + 1] = {"crowd", function()
+	newGame("hall")
+	loadPresetById("default")
+	TOOL.fuel.value = 3000
+	local kinds = {{0.3, 1.5}, {0.4, 4}, {0.5, 10}, {0.8, 60}}
+	for i = 1, 600 do
+		local kind, along, across = kinds[i % #kinds + 1], i / 600 * 54, (i * 7 % 31) / 31 * 2.6 - 1.3
+		if along < 28 then addObject(along + 1, kind[1] / 2, across, kind[1], kind[2]) else addObject(30 + across, kind[1] / 2, along - 26, kind[1], kind[2]) end
+	end
+	plantBombs({{0, 0.4, 0}})
+	detonateAll()
+	local alone = 0
+	for _ = 1, 150 do
+		local before = {}
+		for i = 1, #objects do before[i] = objects[i].velocity end
+		frame()
+		for i = 1, #objects do
+			if VecLength(before[i]) < 1 and VecLength(VecSub(objects[i].velocity, before[i])) > 3 then
+				local near, still = 0, 0
+				for j = 1, #objects do
+					local way = VecSub(objects[j].pos, objects[i].pos)
+					if j ~= i and VecLength(way) < 2.5 then
+						near = near + 1
+						if VecLength(objects[j].velocity) < 1 then still = still + 1 end
+					end
+				end
+				if near >= 3 and still > 0.7 * near then alone = alone + 1 end
+			end
+		end
+	end
+	check(alone <= 10, "things that jump alone", alone)
+
+	newGame("ground")
+	loadPresetById("default")
+	for i = 1, 100 do
+		local far = 1.5 + 8 * i / 100
+		addObject(far * math.cos(i * 2.4), 0.15, far * math.sin(i * 2.4), 0.3, 1.5)
+	end
+	plantBombs({{0, 0.1, 0}})
+	detonateAll()
+	local flying = 0
+	for _ = 1, 150 do
+		frame()
+		for i = 1, #objects do if objects[i].pos[2] > 2 then flying = flying + 1 / 30 / #objects end end
+	end
+	check(flying > 0.7, "small things fly", round(flying).." s each")
+
+	newGame("hall") quick()
+	loadPresetById("default")
+	local door = addDoor(14, 0, -2, 14.4, 3, 2, 100)
+	plantBombs({{0, 0.4, 0}})
+	detonateAll() frame(30)
+	check(door.velocity[1] > 5, "a closed door gets pushed open", round(door.velocity[1]).." m/s")
 end}
 
 local started = os.clock()

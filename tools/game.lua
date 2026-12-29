@@ -198,6 +198,15 @@ function addObject(x, y, z, size, mass)
 	return object
 end
 
+-- closes an opening, and the air knows that. It feels a push, but the opening stays closed.
+function addDoor(x0, y0, z0, x1, y1, z1, mass)
+	local door = addObject((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, 1, mass)
+	door.low, door.high = Vec(x0, y0, z0), Vec(x1, y1, z1)
+	addBox("hardmetal", x0, y0, z0, x1, y1, z1)
+	boxes[#boxes].body = #objects
+	return door
+end
+
 function QueryAabbBodies(low, high)
 	local list = {}
 	for i = 1, #objects do
@@ -207,6 +216,7 @@ function QueryAabbBodies(low, high)
 	return list
 end
 function GetBodyBounds(i)
+	if objects[i].low then return objects[i].low, objects[i].high end
 	local half = objects[i].size / 2
 	return VecSub(objects[i].pos, Vec(half, half, half)), VecAdd(objects[i].pos, Vec(half, half, half))
 end
@@ -223,10 +233,12 @@ function ApplyBodyImpulse(i, _, impulse)
 end
 function GetGravity() return Vec(0, -9.8, 0) end
 function IsHandleValid() return true end
+function GetShapeBody(shape) return type(shape) == "table" and shape.body or 0 end
 
 local function moveObjects()
 	for i = 1, #objects do
 		local object = objects[i]
+		if not object.low then
 		local velocity, speed = object.velocity, VecLength(object.velocity)
 		velocity[2] = velocity[2] - 9.8 / 30
 		-- a wall stops it
@@ -239,6 +251,7 @@ local function moveObjects()
 		if object.pos[2] < object.size / 2 and #boxes > 0 then
 			object.pos[2] = object.size / 2
 			object.velocity = Vec(velocity[1] * 0.9, -velocity[2] * 0.3, velocity[3] * 0.9)
+		end
 		end
 	end
 end

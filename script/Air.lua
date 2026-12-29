@@ -47,7 +47,7 @@ AIR = {
 	HOLE = 0.45, -- radius in cells of a hole in a window, when the push is just enough
 	MOST_HOLE = 0.7, -- and the largest it gets
 	WIND = 15, -- how hard objects are blown away. Real air would be about 1
-	LIFTS = 0.8, -- how much of that goes up, for what lies on something
+	LIFTS = 1.5, -- how much of the wind goes up, for what lies on something
 	MOST_BODIES = 100, -- that it blows away in each step
 	FASTEST = 40, -- m/s, not faster than that
 	LOOK_AGAIN = 8, -- blocks where it looks again for walls that are gone, each step
@@ -160,7 +160,7 @@ function createAir(pos, below)
 	a.midY, a.cell = midY, AIR.CELL
 	a.bits, a.blocks, a.sources, a.values = {}, {}, {}, {}
 	-- blocks with walls, and the ones where they changed
-	a.wallBlocks, a.changed, a.nextLook, a.bodies, a.blasts = {}, {}, 1, {}, {}
+	a.wallBlocks, a.changed, a.nextLook, a.bodies, a.pushes, a.blasts = {}, {}, 1, {}, {}, {}
 	-- for each row of cells, the part where something happens, and the part that's worked out
 	a.busyFrom, a.busyTo, a.from, a.to, a.innerFrom, a.innerTo = {}, {}, {}, {}, {}, {}
 	-- the part of the grid that's in use, as far to all sides. If not, it would blow to the nearest one.
@@ -186,7 +186,7 @@ function removeAir(index)
 			a.openX[i], a.openY[i], a.openZ[i], a.walls[i] = 1, 1, 1, false
 		end
 	end end
-	a.bits, a.bodies, a.parcels = {}, {}, {}
+	a.bits, a.bodies, a.pushes, a.parcels = {}, {}, {}, {}
 	emptyAirs[#emptyAirs + 1] = a
 	air = nil
 end
@@ -378,6 +378,21 @@ function shareAir(x0, x1, y0, y1, z0, z1)
 		local row = (y - 1) * wide + (z - 1) * layer
 		for i=row + x0, row + x1 do
 			local open = openX[i] + openX[i + 1] + openY[i] + openY[i + wide] + openZ[i] + openZ[i + layer]
+			-- Something solid that just got a hole fills up with the air next to it. It's not an empty place that all the air
+			-- around it rushes in to.
+			if open > 0 and a.around[i] == 0 then
+				local pressure, oxygen, total = 0, 0, 0
+				for n=1, 6 do
+					local part, other
+					if n == 1 then part, other = openX[i], i - 1 elseif n == 2 then part, other = openX[i + 1], i + 1
+					elseif n == 3 then part, other = openY[i], i - wide elseif n == 4 then part, other = openY[i + wide], i + wide
+					elseif n == 5 then part, other = openZ[i], i - layer else part, other = openZ[i + layer], i + layer end
+					if a.around[other] > 0 then
+						pressure, oxygen, total = pressure + part * a.pressure[other], oxygen + part * a.oxygen[other], total + part
+					end
+				end
+				if total > 0 then a.pressure[i], a.oxygen[i] = pressure / total, oxygen / total end
+			end
 			a.around[i] = open
 			a.share[i] = open > 0 and 1 / (open + squeeze) or 0
 		end
@@ -448,6 +463,14 @@ function chooseAirRows()
 			from[n], to[n] = 1, 0
 		else
 			from[n], to[n] = max(from[n] - margin, x0), min(to[n] + margin, x1)
+		end
+		-- It gets smaller slowly. If not, air at the border is cut off and comes back all the time, and that kicks things
+		local before, after = a.from[n], a.to[n]
+		if before ~= nil and before <= after then
+			before, after = before + 1, after - 1
+			if before <= after then
+				if from[n] > to[n] then from[n], to[n] = before, after else from[n], to[n] = min(from[n], before), max(to[n], after) end
+			end
 		end
 		for x=a.from[n] or 1, a.to[n] or 0 do
 			if x < from[n] or x > to[n] then
@@ -627,7 +650,7 @@ function stirAir(step)
 			if v[i + wide] then y = (y + v[i + wide]) / 2 end
 			if w[i + layer] then z = (z + w[i + layer]) / 2 end
 			midU[i], midV[i], midW[i] = x, y, z
-			if heat[i] > 0.03 or x * x + y * y + z * z > busy or pressure[i] > tight then
+			if heat[i] > 0.03 or x * x + y * y + z * z > busy or pressure[i] > tight or pressure[i] < -tight then
 				first = first or i
 				last = i
 			end
