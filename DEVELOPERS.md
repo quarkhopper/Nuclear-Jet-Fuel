@@ -120,7 +120,7 @@ The bits don't push on the air. They only burn in it.
 - __Walls__: `detonate` in `Bombs.lua` sets off one `Explosion` of Teardown itself, in the same place as the bomb. That's what breaks things in to loose pieces. `BLAST_SIZE` is how large it is, that goes with the third root of the fuel. Teardown can't do more than 4, that's a bomb with 5000 fuel. The air finds out about the hole a moment later (`changedAround`), and gets in.
 - __`breakWindows`__: for closed sides it takes the pressure on one side minus the other. A ray finds what's there. If that's glass or foliage and the push is more than its `AIR_STRENGTH`, it makes a hole. There are at most `HOLES` of those each step. The gas gets out where it broke, so the pressure goes down by itself.
 - __The shock wave__ (`Waves.lua`): points hit glass and break it (`shockWindow`). `shockThings` finds what the front got to since the last tick, and that nothing is in front of: fuel tanks (things with the `explosive` tag) get a dent so Teardown makes them explode, and loose things and the player get one shove. The humidity only changes if you can see it.
-- __`blowObjects`__ and __`blowPlayer`__: `airPush` looks at the air on all six sides of something. The wind takes it along, and it goes to where there's less pressure. `limitPush` keeps it from getting too fast. With zero G, `weightless` takes gravity away from everything that moves.
+- __`blowObjects`__ and __`blowPlayer`__: `airPush` looks at the air on all six sides of something. The wind takes it along, and it goes to where there's less pressure. Nothing is moved more than the air itself, or light debris zigzags. Pressure only counts for things that block a whole cell, and only between places that are open to each other: in a closed room it stays high, and what lies next to a wall would jump. Wind gets under things that lie on something (`LIFTS`). `limitPush` keeps it from getting too fast. With zero G, `weightless` takes gravity away from everything that moves.
 - __`heatSurfaces`__: fire doesn't have to touch something to do something to it. `RAYS` rays each step go from random flames in random directions. The first `HOT` of those light what can burn. All of them can eat away what they hit, a small hole each time (`BITE`), larger the hotter the flame is, and burned black around it (`BITE_BURN`). Further away that happens less often (`BITE_RANGE`), and not more than `BITES` times each step. Counting what flames really touch didn't work: it happens all the time in a room, and hardly ever on a wall in the open.
 - __`hurtPlayer`__: all flames within `HURT_RANGE` add up, unless there's a wall in between.
 
@@ -172,7 +172,7 @@ __Set something off from other code__: `explodeAir(pos, fuel, bombValues(), make
 ## Speed
 Nearly all time goes to the Lua code. For a large explosion about 60% of it is `pushAir`, `carryAir` and `stirAir`, and that depends on the number of cells that are worked out. Moving the bits and drawing them is about 25%.
 
-- __The first second takes longest__, because the blast makes a lot of cold air fast. `BUSY` is the most important number for that. Too high and the wind stops close to the fire.
+- __The first second takes longest__, because the blast makes a lot of cold air fast. `BUSY` is the most important number for that. Too high and the wind stops close to the fire. Air that's calm but still has a lot of pressure isn't forgotten, or the air next to it bursts in to that place.
 - `ROUNDS`: with fewer, the pressure is less exact.
 - `BITS`: fewer is faster and shows gaps. That's the "Detail" option.
 - The inner loops have copies of the same code for cells with and without walls, and read lists in to local variables first. That's ugly and a lot faster.
@@ -201,3 +201,14 @@ A set of options is one text: the version, then `type;value;key;name` for each o
 ## Publishing
 - When a mod is uploaded for the first time, Teardown puts an `id.txt` in the folder, with the key it got. With that file there it's an update of that mod, and not a new one. It's in `.gitignore`, so a copy from GitHub never has somebody else's key. Keep a backup of yours.
 - The text in the workshop is `description` in `info.txt`.
+
+## Tools
+These are in the repository, and not in the mod that players get. They need Lua 5.1, and the ones in Python need Python 3.
+
+| Command | |
+|---|---|
+| `lua5.1 tools/test.lua` | Checks the mod without the game, in a few minutes |
+| `python tools/preview.py out.png` | Draws an explosion like the game would. `--help` has the options. Needs `pip install numpy opencv-python` |
+| `python tools/package.py` | Makes a folder and a zip of only the mod, in `dist`. `--install FOLDER` puts it in the game too |
+
+`tools/game.lua` is a stand-in for the game that the first two use. Upload the mod from the folder in the game and not from the repository, or the tools go along. `CLAUDE.md` and `.claude/skills` tell Claude how to work on this.

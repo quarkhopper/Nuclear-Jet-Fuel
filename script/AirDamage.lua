@@ -173,35 +173,58 @@ function lookAgain()
 	a.changed = later
 end
 
--- What the air does to something of this size and speed. Wind takes it along, and it goes to where there's less
--- pressure. Large things catch more of it. Returns an impulse, or nil when there's no air around it.
-function airPush(low, high, velocity, step)
+-- What the air does to something of this size, speed and mass. Wind takes it along, and it goes to where there's less
+-- pressure. Large things catch more of it, light ones come along more. But nothing is moved more than the air itself: if
+-- not, light things would get faster than the wind, then it blows them back, and they zigzag. Returns an impulse, or nil when
+-- there's no air around it.
+function airPush(low, high, velocity, mass, step)
 	local a = air
 	local cell = AIR.CELL
 	local size = VecSub(high, low)
 	local middle = VecScale(VecAdd(low, high), 0.5)
-	-- the air right around it
-	local count, windX, windY, windZ, push = 0, 0, 0, 0, Vec(0, 0, 0)
+	-- the air right around it, and where it is itself
+	local here = airIndex(middle[1], middle[2], middle[3])
+	local count, wind, slope = 0, Vec(0, 0, 0), Vec(0, 0, 0)
+	if here ~= nil and a.share[here] > 0 then count, wind = 1, Vec(a.midU[here], a.midV[here], a.midW[here]) end
+	local lies = false -- on something
+	local opens, skips, blocks = {a.openX, a.openY, a.openZ}, {1, AIR.WIDE, AIR.WIDE * AIR.HIGH}, {}
 	for axis=1, 3 do
+		-- Air goes around small things, so pressure only pushes what's in the way of a whole cell, like a door.
+		blocks[axis] = math.min(size[axis % 3 + 1] * size[(axis + 1) % 3 + 1] / cell ^ 2, 1)
+		local sides, difference = 0, 0
 		for side=-1, 1, 2 do
 			local pos = VecCopy(middle)
 			pos[axis] = pos[axis] + side * (size[axis] + cell) / 2
 			local i = airIndex(pos[1], pos[2], pos[3])
-			if i ~= nil and a.share[i] > 0 then
-				count = count + 1
-				windX, windY, windZ = windX + a.midU[i], windY + a.midV[i], windZ + a.midW[i]
-				push[axis] = push[axis] - side * a.pressure[i]
+			-- What's behind a wall doesn't count. In a closed room the pressure stays high, and everything that lies next to a
+			-- wall would jump. But something large can be the wall itself.
+			local behind = i ~= nil and here ~= nil and math.abs(i - here) == skips[axis] and blocks[axis] < 0.5 and opens[axis][math.max(i, here)] < 0.5
+			if i ~= nil and a.share[i] > 0 and not behind then
+				count, sides = count + 1, sides + 1
+				wind = VecAdd(wind, Vec(a.midU[i], a.midV[i], a.midW[i]))
+				difference = difference - side * a.pressure[i]
+			elseif i ~= nil and axis == 2 and side == -1 then
+				lies = true
 			end
 		end
+		-- with only one side there's nothing to compare it to
+		if sides == 2 then slope[axis] = difference / (size[axis] + cell) end
 	end
-	if count == 0 then return nil end
-	local x, y, z = windX / count - velocity[1], windY / count - velocity[2], windZ / count - velocity[3]
-	local speed = math.sqrt(x * x + y * y + z * z)
-	local sideX, sideY, sideZ = size[2] * size[3], size[1] * size[3], size[1] * size[2]
-	-- over the length of the object, that's less when it's smaller than a cell
-	local part = Vec(size[1] / (size[1] + cell), size[2] / (size[2] + cell), size[3] / (size[3] + cell))
-	local force = AIR.WIND * 1.2 * step
-	return Vec(force * sideX * (speed * x / 2 + push[1] * part[1]), force * sideY * (speed * y / 2 + push[2] * part[2]), force * sideZ * (speed * z / 2 + push[3] * part[3])), middle, size
+	if count == 0 or mass <= 0 then return nil end
+	wind = VecScale(wind, 1 / count)
+	-- it gets under what lies on the ground, or that would hold on to it
+	if lies then wind[2] = wind[2] + AIR.LIFTS * math.sqrt(wind[1] * wind[1] + wind[3] * wind[3]) end
+	local past = VecSub(wind, velocity)
+	local speed = VecLength(past)
+	-- of the air in its place, compared to its own
+	local weight = AIR.WIND * 1.2 * size[1] * size[2] * size[3] / mass
+	local impulse = Vec(0, 0, 0)
+	for axis=1, 3 do
+		-- how much of the wind it catches in this time
+		local catch = weight / math.max(size[axis], 0.05) * speed / 2 * step
+		impulse[axis] = mass * (past[axis] * catch / (1 + catch) + blocks[axis] * slope[axis] * step * weight / (1 + weight))
+	end
+	return impulse, middle, size
 end
 
 -- how much of it there can be, to not go faster than the limit
@@ -222,8 +245,8 @@ function blowObjects(step)
 		local body = bodies[b]
 		local low, high = GetBodyBounds(body)
 		local mass, velocity = GetBodyMass(body), GetBodyVelocity(body)
-		local impulse, middle, size = airPush(low, high, velocity, step * turns)
-		if impulse ~= nil and mass > 0 then
+		local impulse, middle, size = airPush(low, high, velocity, mass, step * turns)
+		if impulse ~= nil then
 			local pushed = VecLength(impulse) > 0.1 * mass
 			-- what's lying still stays there until something moves it
 			if AIR.GRAVITY ~= 1 and (pushed or IsBodyActive(body)) then
@@ -256,14 +279,12 @@ end
 function blowPlayer(step)
 	if GetPlayerVehicle() ~= 0 then return end
 	local pos, velocity = GetPlayerTransform().pos, GetPlayerVelocity()
-	local impulse = airPush(Vec(pos[1] - 0.3, pos[2], pos[3] - 0.3), Vec(pos[1] + 0.3, pos[2] + 1.8, pos[3] + 0.3), velocity, step)
+	local impulse = airPush(Vec(pos[1] - 0.3, pos[2], pos[3] - 0.3), Vec(pos[1] + 0.3, pos[2] + 1.8, pos[3] + 0.3), velocity, AIR.PLAYER_MASS, step)
 	if impulse == nil then return end
 	if AIR.GRAVITY ~= 1 and not IsPlayerGrounded() then
 		velocity = VecAdd(velocity, weightless(1, step))
 		SetPlayerVelocity(velocity)
 	end
-	-- off the ground, or the feet hold on right away
-	impulse[2] = impulse[2] + 0.3 * math.sqrt(impulse[1] * impulse[1] + impulse[3] * impulse[3])
 	if VecLength(impulse) < 0.3 * AIR.PLAYER_MASS then return end
 	impulse = limitPush(impulse, AIR.PLAYER_MASS, velocity, AIR.PLAYER_FASTEST)
 	SetPlayerVelocity(VecAdd(velocity, VecScale(impulse, 1 / AIR.PLAYER_MASS)))

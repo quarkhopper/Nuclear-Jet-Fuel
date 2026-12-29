@@ -46,7 +46,8 @@ AIR = {
 	HOLES = 8, -- the most it breaks in one step
 	HOLE = 0.45, -- radius in cells of a hole in a window, when the push is just enough
 	MOST_HOLE = 0.7, -- and the largest it gets
-	WIND = 10, -- how hard objects are blown away. Real air would be about 1
+	WIND = 15, -- how hard objects are blown away. Real air would be about 1
+	LIFTS = 0.8, -- how much of that goes up, for what lies on something
 	MOST_BODIES = 100, -- that it blows away in each step
 	FASTEST = 40, -- m/s, not faster than that
 	LOOK_AGAIN = 8, -- blocks where it looks again for walls that are gone, each step
@@ -613,6 +614,9 @@ function stirAir(step)
 	local u2, v2, w2, heat2, oxygen2 = a.u2, a.v2, a.w2, a.heat2, a.oxygen2
 	local midU, midV, midW, swirl = a.midU, a.midV, a.midW, a.swirl
 	local openX, openY, openZ, walls = a.openX, a.openY, a.openZ, a.walls
+	-- what would make wind like that when it's let go. Calm air in a closed room can have a lot of that, and when it's forgotten
+	-- the air next to it bursts in to that place
+	local pressure, tight = a.pressure, AIR.BUSY * cell / step
 	local lowX, lowY, lowZ, highX, highY, highZ = 1e9, 1e9, 1e9, 0, 0, 0
 	for z=a.z0, a.z1 do for y=a.y0, a.y1 do
 		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
@@ -623,7 +627,7 @@ function stirAir(step)
 			if v[i + wide] then y = (y + v[i + wide]) / 2 end
 			if w[i + layer] then z = (z + w[i + layer]) / 2 end
 			midU[i], midV[i], midW[i] = x, y, z
-			if heat[i] > 0.03 or x * x + y * y + z * z > busy then
+			if heat[i] > 0.03 or x * x + y * y + z * z > busy or pressure[i] > tight then
 				first = first or i
 				last = i
 			end
