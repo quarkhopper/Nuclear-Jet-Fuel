@@ -133,13 +133,18 @@ function QueryRaycast(from, dir, dist)
 	return false, 0, Vec(), 0
 end
 
+-- holes don't count, so it can be further away than this
 function QueryClosestPoint(pos, dist)
+	local best, nearest = dist * dist, nil
 	for i = 1, #boxes do
-		local box, sum = boxes[i], 0
-		for axis = 1, 3 do sum = sum + max(box[axis] - pos[axis], 0, pos[axis] - box[axis + 3]) ^ 2 end
-		if sum < dist * dist then return true, pos end
+		local box = boxes[i]
+		local x = max(box[1], min(pos[1], box[4]))
+		local y = max(box[2], min(pos[2], box[5]))
+		local z = max(box[3], min(pos[3], box[6]))
+		local far = (x - pos[1]) ^ 2 + (y - pos[2]) ^ 2 + (z - pos[3]) ^ 2
+		if far < best then best, nearest = far, Vec(x, y, z) end
 	end
-	return false
+	return nearest ~= nil, nearest
 end
 
 function GetShapeMaterialAtPosition(box) return box.material end

@@ -149,7 +149,7 @@ function createAir(pos, below)
 			-- how much of the low sides is open, all of what's open around it, and one divided by that
 			openX = airList(size, 1), openY = airList(size, 1), openZ = airList(size, 1),
 			share = airList(size, 0), around = airList(size, 6), walls = airList(size, false),
-			swirl = airList(size, 0), growth = airList(size, 0), fuel = airList(size, 0), burnt = airList(size, 0),
+			mixed = {}, swirl = airList(size, 0), growth = airList(size, 0), fuel = airList(size, 0), burnt = airList(size, 0),
 			u2 = airList(size, 0), v2 = airList(size, 0), w2 = airList(size, 0), heat2 = airList(size, 0), oxygen2 = airList(size, 1)
 		}
 	end
@@ -341,7 +341,6 @@ function findBlockWalls(at)
 	local min = math.min
 	local cell, wide, layer, block = AIR.CELL, AIR.WIDE, AIR.WIDE * AIR.HIGH, AIR_BLOCK
 	local openX, openY, openZ, walls = a.openX, a.openY, a.openZ, a.walls
-	local dirX, dirY, dirZ = Vec(1, 0, 0), Vec(0, 1, 0), Vec(0, 0, 1)
 	local middle = Vec(a.x + (at.x + 1) * cell, a.y + (at.y + 1) * cell, a.z + (at.z + 1) * cell)
 	-- most of them are nowhere near a wall
 	local near = airNear(middle, 6.5 * cell)
@@ -349,23 +348,44 @@ function findBlockWalls(at)
 	at.touching = near and airNear(middle, 4.4 * cell)
 	if not near and not at.near then return end
 	at.near = near
-	for z=at.z, min(at.z + block - 1, wide) do for y=at.y, min(at.y + block - 1, AIR.HIGH) do for x=at.x, min(at.x + block - 1, wide) do
-		local i = x + (y - 1) * wide + (z - 1) * layer
-		walls[i] = near
-		if at.touching then
-			local px, py, pz = a.x + x * cell, a.y + y * cell, a.z + z * cell
-			local countX, countY, countZ = 0, 0, 0
-			for k=0, 3 do
-				local p, q = (k % 2 - 0.5) * cell / 2, (math.floor(k / 2) - 0.5) * cell / 2
-				if not airRay(Vec(px - cell, py + p, pz + q), dirX, cell) then countX = countX + 0.25 end
-				if not airRay(Vec(px + p, py - cell, pz + q), dirY, cell) then countY = countY + 0.25 end
-				if not airRay(Vec(px + p, py + q, pz - cell), dirZ, cell) then countZ = countZ + 0.25 end
-			end
-			openX[i], openY[i], openZ[i] = countX, countY, countZ
-		elseif touched then
-			openX[i], openY[i], openZ[i] = 1, 1, 1
+	local x1, y1, z1 = min(at.x + block - 1, wide), min(at.y + block - 1, AIR.HIGH), min(at.z + block - 1, wide)
+	local open = at.touching and 0 or 1
+	for z=at.z, z1 do for y=at.y, y1 do
+		local row = (y - 1) * wide + (z - 1) * layer
+		for i=row + at.x, row + x1 do
+			walls[i] = near
+			if at.touching or touched then openX[i], openY[i], openZ[i] = open, open, open end
 		end
-	end end end
+	end end
+	if not at.touching then return end
+	-- four rays through each side, that are as long as the block
+	for k=0, 3 do
+		local p, q = (k % 2 - 0.5) * cell / 2, (math.floor(k / 2) - 0.5) * cell / 2
+		for z=at.z, z1 do for y=at.y, y1 do
+			findOpen(openX, at.x + (y - 1) * wide + (z - 1) * layer, 1, x1 - at.x + 1, Vec(a.x + (at.x - 1) * cell, a.y + y * cell + p, a.z + z * cell + q), 1)
+		end end
+		for z=at.z, z1 do for x=at.x, x1 do
+			findOpen(openY, x + (at.y - 1) * wide + (z - 1) * layer, wide, y1 - at.y + 1, Vec(a.x + x * cell + p, a.y + (at.y - 1) * cell, a.z + z * cell + q), 2)
+		end end
+		for y=at.y, y1 do for x=at.x, x1 do
+			findOpen(openZ, x + (y - 1) * wide + (at.z - 1) * layer, layer, z1 - at.z + 1, Vec(a.x + x * cell + p, a.y + y * cell + q, a.z + (at.z - 1) * cell), 3)
+		end end
+	end
+end
+
+-- A quarter more open for each side in this row that a ray gets through. It's one ray for all of them, and after it hits
+-- something another one for the rest.
+function findOpen(opens, index, skip, count, pos, axis)
+	local cell, dir = AIR.CELL, Vec(0, 0, 0)
+	dir[axis] = 1
+	local start, done = pos[axis], 0
+	while done < count do
+		pos[axis] = start + done * cell
+		local hit, dist = airRay(pos, dir, (count - done) * cell)
+		local free = hit and math.min(math.floor(dist / cell + 0.0001), count - done - 1) or count - done
+		for n=done, done + free - 1 do opens[index + n * skip] = opens[index + n * skip] + 0.25 end
+		done = done + free + 1
+	end
 end
 
 -- how much of what's around each cell is open
@@ -629,7 +649,7 @@ end
 -- Where fast air rubs against slow air there are swirls, that mix it.
 function stirAir(step)
 	local a = air
-	local sqrt, abs, still = math.sqrt, math.abs, AIR.STILL
+	local sqrt, still = math.sqrt, AIR.STILL
 	local busy, busyFrom, busyTo = AIR.BUSY ^ 2, a.busyFrom, a.busyTo
 	local cell, wide, high, layer = AIR.CELL, AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH
 	local from, to, innerFrom, innerTo = a.from, a.to, a.innerFrom, a.innerTo
@@ -673,7 +693,8 @@ function stirAir(step)
 	for z=z0, z1 do for y=y0, y1 do
 		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
 		for i=row + innerFrom[n], row + innerTo[n] do
-			if heat[i] < 0.01 and abs(midU[i]) + abs(midV[i]) + abs(midW[i]) < still then
+			local x, y, z = midU[i], midV[i], midW[i]
+			if heat[i] < 0.01 and (x < 0 and -x or x) + (y < 0 and -y or y) + (z < 0 and -z or z) < still then
 				swirl[i] = 0
 			else
 				local l, r, d, t, b, f = i - 1, i + 1, i - wide, i + wide, i - layer, i + layer
@@ -693,14 +714,15 @@ function stirAir(step)
 			end
 		end
 	end end
-	for z=a.z0, a.z1 do for y=a.y0, a.y1 do
+	-- for most of the air nothing changes. The new values are for after this, the others still need the old ones.
+	local mixed, count = a.mixed, 0
+	for z=z0, z1 do for y=y0, y1 do
 		local row, n = (y - 1) * wide + (z - 1) * layer, (z - 1) * high + y
-		local edge = z < z0 or z > z1 or y < y0 or y > y1
-		for i=row + from[n], row + to[n] do
+		for i=row + innerFrom[n], row + innerTo[n] do
 			local here = swirl[i]
-			if edge or here < 0.002 or i < row + innerFrom[n] or i > row + innerTo[n] then
-				u2[i], v2[i], w2[i], heat2[i], oxygen2[i] = u[i], v[i], w[i], heat[i], oxygen[i]
-			else
+			if here >= 0.002 then
+				count = count + 1
+				mixed[count] = i
 				local l, r, d, t, b, f = i - 1, i + 1, i - wide, i + wide, i - layer, i + layer
 				local ml, mr, md, mt, mb, mf = (here + swirl[l]) / 2, (here + swirl[r]) / 2, (here + swirl[d]) / 2, (here + swirl[t]) / 2, (here + swirl[b]) / 2, (here + swirl[f]) / 2
 				if walls[i] then
@@ -715,7 +737,10 @@ function stirAir(step)
 			end
 		end
 	end end
-	swapAir()
+	for n=1, count do
+		local i = mixed[n]
+		u[i], v[i], w[i], heat[i], oxygen[i] = u2[i], v2[i], w2[i], heat2[i], oxygen2[i]
+	end
 end
 
 function swapAir()
@@ -728,7 +753,7 @@ end
 -- there now came from. It can't have come through a wall.
 function carryAir(step)
 	local a = air
-	local floor, abs, min, max = math.floor, math.abs, math.min, math.max
+	local min, max = math.min, math.max
 	local wide, high, layer = AIR.WIDE, AIR.HIGH, AIR.WIDE * AIR.HIGH
 	local from, to = a.from, a.to
 	local u, v, w, heat, oxygen = a.u, a.v, a.w, a.heat, a.oxygen
@@ -743,7 +768,7 @@ function carryAir(step)
 		for x=from[(z - 1) * high + y], to[(z - 1) * high + y] do
 			local i = row + x
 			local fx, fy, fz = midU[i] * scale, midV[i] * scale, midW[i] * scale
-			local moved = abs(fx) + abs(fy) + abs(fz)
+			local moved = (fx < 0 and -fx or fx) + (fy < 0 and -fy or fy) + (fz < 0 and -fz or fz)
 			-- most of the air just sits there
 			if moved < 0.005 or moved < still and heat[i] < 0.01 then
 				u2[i], v2[i], w2[i], heat2[i], oxygen2[i] = 0, 0, 0, heat[i], oxygen[i]
@@ -774,7 +799,8 @@ function carryAir(step)
 					if fx < x0 then fx = x0 elseif fx > x1 - 0.001 then fx = x1 - 0.001 end
 					if fy < y0 then fy = y0 elseif fy > y1 - 0.001 then fy = y1 - 0.001 end
 					if fz < z0 then fz = z0 elseif fz > z1 - 0.001 then fz = z1 - 0.001 end
-					local cx, cy, cz = floor(fx), floor(fy), floor(fz)
+					-- the same as floor, but that's a function and this is done very often
+					local cx, cy, cz = fx - fx % 1, fy - fy % 1, fz - fz % 1
 					j = cx + (cy - 1) * wide + (cz - 1) * layer
 					fx, fy, fz = fx - cx, fy - cy, fz - cz
 				end
@@ -824,14 +850,13 @@ end
 -- What the air is like in a place: speed and heat. Walls don't count.
 function sampleAir(x, y, z)
 	local a = air
-	local floor = math.floor
 	local wide, layer = AIR.WIDE, AIR.WIDE * AIR.HIGH
 	local midU, midV, midW, heat, share = a.midU, a.midV, a.midW, a.heat, a.share
 	-- fast ones look further than there is
-	x = math.min(math.max(x, a.x0), a.x1 - 0.001)
-	y = math.min(math.max(y, a.y0), a.y1 - 0.001)
-	z = math.min(math.max(z, a.z0), a.z1 - 0.001)
-	local cx, cy, cz = floor(x), floor(y), floor(z)
+	if x < a.x0 then x = a.x0 elseif x > a.x1 - 0.001 then x = a.x1 - 0.001 end
+	if y < a.y0 then y = a.y0 elseif y > a.y1 - 0.001 then y = a.y1 - 0.001 end
+	if z < a.z0 then z = a.z0 elseif z > a.z1 - 0.001 then z = a.z1 - 0.001 end
+	local cx, cy, cz = x - x % 1, y - y % 1, z - z % 1
 	local fx, fy, fz = x - cx, y - cy, z - cz
 	local j = cx + (cy - 1) * wide + (cz - 1) * layer
 	local k, back = j + layer, 1 - fz

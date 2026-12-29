@@ -189,7 +189,7 @@ function drawWaves(front)
 	if #waves == 0 or humidity.value <= 0 then return end
 	local camera = GetCameraTransform()
 	local eye, back = camera.pos, TransformToParentVec(camera, Vec(0, 0, 1))
-	local white, thick = fogWhite(), WAVE.THICK * humidity.value / 100
+	local white, thick = fogWhite(), WAVE.THICK * dampness()
 	local pos = Vec()
 	local place = Transform(pos, camera.rot)
 	pos = place.pos

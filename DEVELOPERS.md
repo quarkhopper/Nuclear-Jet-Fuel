@@ -191,7 +191,7 @@ Nearly all time goes to the Lua code. For a large explosion about 60% of it is `
 
 ## What's saved
 In the registry, below `savegame.mod.tool.jetfuel.quarkhopper`. That's the name of the mod this started as, and changing it would lose everything that users saved:
-- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `humidity`
+- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `damp` (the humidity slider)
 - `active`: the id of the preset in use
 - `edits.<id>`: changes to a preset, only the options that differ
 - `preset.<slot>.name`, `.base` and `.options`: presets of the user
@@ -208,6 +208,8 @@ These are in the repository, and not in the mod that players get. They need Lua 
 | Command | |
 |---|---|
 | `lua5.1 tools/test.lua` | Checks the mod without the game, in a few minutes |
+| `lua5.1 tools/same.lua OLD` | For changes that only make it faster: shows if anything else changed, compared to another copy |
+| `lua5.1 tools/speed.lua OLD` | How much faster it is than another copy |
 | `python tools/preview.py out.png` | Draws an explosion like the game would. `--help` has the options. Needs `pip install numpy opencv-python` |
 | `python tools/package.py` | Makes a folder and a zip of only the mod, in `dist`. `--install FOLDER` puts it in the game too |
 

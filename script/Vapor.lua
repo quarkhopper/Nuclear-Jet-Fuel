@@ -27,9 +27,15 @@ VAPOR = {
 	DARKEST = 0.5 -- and at night
 }
 
--- in percent. An option like the seconds between bombs, the same for all presets
+-- In percent, an option like the seconds between bombs, the same for all presets. At 75 the air is as damp as it can be, more
+-- than that isn't real.
 humidity = create_mode_option(option_type.numeric, 75, "humidity", "Humidity (%), for condensation effects (0 = none)")
 OPTION_RANGES.humidity = {0, 100, 1}
+
+-- 1 is as damp as it can be
+function dampness()
+	return humidity.value / 75
+end
 
 function loadFogPicture()
 	fogPicture = LoadSprite("MOD/img/fog.png")
@@ -45,8 +51,9 @@ end
 function startVapor(a)
 	local mid, space, random = (AIR.WIDE + 1) / 2, VAPOR.SPACE, math.random
 	local start = random() * VAPOR.LAYER
-	local damp = humidity.value / 100
-	local dry = -VAPOR.DRY * math.log(math.max(damp, 0.001)) + VAPOR.LAYERS
+	local damp = dampness()
+	-- Over 1 the layers are all damper. Air that's at rest never has fog, or it would show how far the air is worked out.
+	local dry, layers = -VAPOR.DRY * math.log(math.min(math.max(damp, 0.001), 1)), VAPOR.LAYERS / math.max(damp, 1)
 	a.parcels = {}
 	if damp <= 0 then return end
 	for y=math.max(a.midY - VAPOR.BELOW, 2), math.min(a.midY + VAPOR.HIGH, AIR.HIGH - 2), space do
@@ -56,7 +63,7 @@ function startVapor(a)
 				a.parcels[#a.parcels + 1] = {
 					x = mid + x + (random() - 0.5) * space, y = high, z = mid + z + (random() - 0.5) * space, from = high,
 					vx = 0, vy = 0, vz = 0, fog = 0, seen = 0, water = damp, size = 0.8 + 0.4 * random(),
-					dry = dry + VAPOR.LAYERS * math.sin((high + start) / VAPOR.LAYER * math.pi * 2)
+					dry = dry + layers + layers * math.sin((high + start) / VAPOR.LAYER * math.pi * 2)
 				}
 			end
 		end end

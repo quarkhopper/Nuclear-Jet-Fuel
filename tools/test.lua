@@ -105,7 +105,7 @@ tests[#tests + 1] = {"condensation", function()
 		detonateAll() frame(40)
 		return count
 	end
-	local none, normal, most = fog(0), fog(75), fog(100)
+	local none, normal, most = fog(0), fog(35), fog(75)
 	check(none == 0, "none when it's dry")
 	check(normal > 0 and most > normal, "more when it's humid", normal..", "..most)
 end}
