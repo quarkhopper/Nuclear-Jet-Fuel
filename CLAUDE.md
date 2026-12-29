@@ -7,6 +7,7 @@ A Teardown mod: explosions made of air. Read `DEVELOPERS.md` before changing the
 - What it does has to come out of the simulation. No code for one shape, room or preset. Settings belong to every bomb.
 - The purer the simulation, the better. When something looks wrong, find the bug in the principle and don't hide it with a rule for small things, far things or certain places. Shortcuts for speed are fine when they apply to everything.
 - The rain of small debris is part of the look.
+- It has to be right inside of complex buildings too, until the last flame. No longer steps or larger cells to make it faster.
 - Never skip or bake steps of the simulation, and don't limit how fast the air is.
 - Trapped fire is out after about 4 seconds.
 

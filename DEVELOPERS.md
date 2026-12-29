@@ -33,15 +33,15 @@ __Everything has to come from that.__ There's no code for mushrooms, windows, ch
 | `options.lua` | The screen where keys can be changed. Teardown opens this one from the mod manager, so the name is fixed |
 | `script/Air.lua` | The simulation and drawing it. All its numbers are in `AIR` at the top |
 | `script/AirDamage.lua` | What the air does to walls, objects and the player |
-| `script/Waves.lua` | The shock wave that you can see as fog. Points that go straight on and bounce, apart from the air |
-| `script/Vapor.lua` | Condensation: parcels of damp air that go along with the air in `Air.lua`, and turn to fog when they're lifted or the pressure is low. Only for the looks. How damp the air is comes from the `humidity` slider, the rest is in `VAPOR` |
+| `script/Waves.lua` | The shock wave: points that go straight on and bounce, apart from the air. It breaks windows, sets off fuel tanks, pushes things, and you can see it as fog. Its numbers are in `WAVE` |
+| `script/Vapor.lua` | Condensation: parcels of damp air that go along with the air in `Air.lua`, and turn to fog when they're lifted or the pressure is low. Only for the looks. How damp the air is comes from the `humidity` slider: 75 is as damp as real air can be, more is overdrive (`dampness`). The rest is in `VAPOR` |
 | `script/Bombs.lua` | Bombs, detonating them, and `bombValues`: what the options mean for the air |
 | `script/Fires.lua` | Fires that Teardown spreads |
 | `script/OptionSet.lua` | The list of options, and saving them |
 | `script/Presets.lua` | Presets that come with the mod, and the ones that users save |
 | `script/Defs.lua` | Version, registry keys, key bindings, modes |
 | `script/HSVRGB.lua`, `script/Utils.lua` | Helpers |
-| `img/fire1-8.png`, `img/smoke1-8.png` | Pictures of flames and smoke |
+| `img/fire1-8.png`, `img/smoke1-8.png`, `img/fog.png` | Pictures of flames, smoke and fog |
 
 It's all plain functions and tables, without objects that have methods. Teardown can save and load the state of a script in the middle of the game, and that only works with plain data.
 
@@ -49,11 +49,12 @@ It's all plain functions and tables, without objects that have methods. Teardown
 Every `tick`:
 1. `handleInput`
 2. `scanBrokenTick`: bombs that got broken go off too
-3. `detonationTick`: sets off the bombs whose turn it is
-4. `airTick`: for each explosion, `stepAir` when it's time for that, and always `drawAir`
-5. `lightFiresTick`: starts a few of the fires that the explosion asked for
+3. `waveTick`: moves the shock waves, and does what they do to things
+4. `detonationTick`: sets off the bombs whose turn it is
+5. `airTick`: for each explosion, `stepAir` when it's time for that, and always `drawAir`. The half of the shock waves behind it is drawn before that, and the half in front after it (`drawWaves`)
+6. `lightFiresTick`: starts a few of the fires that the explosion asked for
 
-`detonate` in `Bombs.lua` calls `explodeAir(pos, fuel, values, look, others)`. That finds air that's already there (`findAir`) or makes new air (`createAir`), and adds a source of gas and the bits.
+`detonate` in `Bombs.lua` calls `explodeAir(pos, fuel, values, look, others)`. That finds air that's already there (`findAir`) or makes new air (`createAir`), and adds a source of gas and the bits. Then `startWave` starts the shock wave.
 
 - `airs` is the list of explosions that are going on. Bombs within `TOGETHER` cells share one, so they really push on each other. There can be `MOST` of them, then bombs wait. `makeAirRoom` lets the smoke of an old one go away faster for that.
 - `air` is the one that's being worked out right now. Nearly every function starts with `local a = air`.
@@ -88,7 +89,7 @@ Speeds on the sides and pressure in the middle is called a staggered (MAC) grid.
 
 __Only a part is worked out.__ There are two levels:
 - `x0`..`x1`, `y0`..`y1`, `z0`..`z1` is the box that's in use. It grows by `AIR_BLOCK` cells when something happens near its edge.
-- In that box, every row of cells along x has a part from `from[n]` to `to[n]`, with `n = (z - 1) * high + y`. That's where it's hot or faster than `BUSY`, and `MARGIN` cells around it. `chooseAirRows` works that out every step, and puts everything outside of it at rest. `innerFrom` and `innerTo` is the part where all neighbors are in it too.
+- In that box, every row of cells along x has a part from `from[n]` to `to[n]`, with `n = (z - 1) * high + y`. That's where it's hot or faster than `BUSY`, and `MARGIN` cells around it. `chooseAirRows` works that out every step, and puts everything outside of it at rest. The part gets smaller by only one cell each step. `innerFrom` and `innerTo` is the part where all neighbors are in it too.
 
 ## One step
 `stepAir` does this, in this order:
@@ -98,12 +99,15 @@ __Only a part is worked out.__ There are two levels:
 3. __`damageTick`__: see [Damage](#damage).
 4. __`stirAir`__: works out the speeds in the middle, finds what's busy, and mixes the air where it's sheared, for the swirls that are smaller than a cell (Smagorinsky). `SWIRL` is how much.
 5. __`moveAirBits`__: see [Bits of fuel](#bits-of-fuel).
-6. __`carryAir`__: the air takes itself along. For each cell it looks back to where that air was one step ago, and takes the values from there (semi-Lagrangian). Near walls it goes back one cell at a time, so it can't come from behind a wall. `DRAG` and `CALM` slow it down.
+6. __`moveVapor`__: takes the parcels of damp air along, and works out how much fog is in them. It changes nothing else.
+7. __`carryAir`__: the air takes itself along. For each cell it looks back to where that air was one step ago, and takes the values from there (semi-Lagrangian). Near walls it goes back one cell at a time, so it can't come from behind a wall. `DRAG` and `CALM` slow it down.
+
+After that the box grows if it has to, and `chooseAirRows` finds the part for the next step.
 
 After `LATE` seconds everything cools faster and faster (`LATE_COOLING`). Without that, trapped fire burns on forever.
 
 ## Walls
-`findBlockWalls` looks at blocks of 4 x 4 x 4 cells. If `QueryClosestPoint` finds something near, it shoots four rays from the middle of each cell to the next one in all three directions. How many of them get through is how open it is.
+`findBlockWalls` looks at blocks of 4 x 4 x 4 cells. If `QueryClosestPoint` finds something near, it finds out how open each side of its cells is, with four rays for each. A ray goes through a whole row of cells at once, and starts again behind what it hits (`findOpen`). How many of the four get through is how open that side is.
 
 - It only counts what's `large`, so debris doesn't stop the air. `airRay` and `airNear` do that. Use those, and not `QueryRaycast`.
 - Blocks are looked at once. After that only the ones that changed: `wallChanged` puts them in a list, for holes and for large objects that moved. `lookAgain` does up to `LOOK_AGAIN` of them each step. One other wall gets a turn too, because parts of a building can come down later.
@@ -127,7 +131,7 @@ The bits don't push on the air. They only burn in it.
 Teardown only allows a number of fires, and puts out old ones when there are more. `Fires.lua` lights a few at a time that aren't too close together, and tries them again later, because the explosion often breaks what was just burning.
 
 ## Drawing
-`drawAir` draws every bit with one `DrawSprite`, that always faces the camera. They're sorted in `LAYERS` layers, from back to front.
+`drawAir` draws every bit with one `DrawSprite`, that always faces the camera. They're sorted in `LAYERS` layers, from back to front, and the fog of `Vapor.lua` is in the same layers.
 
 - How bright and what color a flame is only depends on the heat. `makeLook` makes a list of colors from the fire color.
 - `shade` makes some patches darker. Bits that start next to each other have about the same shade, so the air rolls the patches up in to folds. Dark patches turn to soot first (`VEINS`).
@@ -150,7 +154,7 @@ That's why zero G works with every preset. It's only a list of values, there's n
 
 ## Size
 `size` in `bombValues` is 1 for the default, and goes with the third root of the fuel. Larger explosions have:
-- __larger cells__ (`CELL`), so there are about as many of them. They take about as long, and see walls less exactly.
+- __larger cells__ (`CELL`), so there are about as many of them. They take about as long, and see walls less exactly. 2.5 meters is the most, so doors don't disappear.
 - __slower cooling__. A large fireball has less outside for all that's inside. It has to stay hot long enough to roll up in to a ring.
 - __a more even start__ (`ROUGH`) and __less of a bang__ for the same fuel (`GAS`), or that blows the ring apart.
 
@@ -173,6 +177,8 @@ __Set something off from other code__: `explodeAir(pos, fuel, bombValues(), make
 Nearly all time goes to the Lua code. For a large explosion about 60% of it is `pushAir`, `carryAir` and `stirAir`, and that depends on the number of cells that are worked out. Moving the bits and drawing them is about 25%.
 
 - __The first second takes longest__, because the blast makes a lot of cold air fast. `BUSY` is the most important number for that. Too high and the wind stops close to the fire. Three things keep that from making gusts out of nothing: calm air that still has a lot of pressure or suction isn't forgotten, the part that's worked out gets smaller by one cell each step (`chooseAirRows`), and something solid that gets a hole fills up with the air next to it (`shareAir`).
+- __It has to stay right inside of a complex building, until the last flame.__ So no longer steps and no larger cells to make it faster: those miss doors and thin walls.
+- These were tried and didn't help enough: skipping cells at rest inside of a row (nearly all of them are needed), remembering how far walls are for the bits (1%), a list of rows without walls (3% for 31 lines), and not drawing what's deep inside of the fire. Smoke and fire have holes that show what's behind, so either there are bright specks in the black, or hardly anything is left out and finding that takes as long as it saves.
 - `ROUNDS`: with fewer, the pressure is less exact.
 - `BITS`: fewer is faster and shows gaps. That's the "Detail" option.
 - The inner loops have copies of the same code for cells with and without walls, and read lists in to local variables first. That's ugly and a lot faster.

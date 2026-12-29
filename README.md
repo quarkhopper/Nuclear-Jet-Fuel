@@ -17,13 +17,13 @@ Everything you see comes from that. Nothing in the code knows about mushrooms, w
 The keys can be changed in the options of the mod. A bomb that gets broken goes off too, so they set each other off. "Seconds between bombs" in the menu spaces them out when you detonate all of them, up to 20 seconds. At 0 they all go off together. Bombs use the preset that's active when they go off.
 
 ## Zero G mode
-With this on, every bomb goes off like it does in space. The fire swells as a ball in all directions, slower and slower, and nothing rises. Debris, loose objects and you float too, within about 25 meters and until the smoke is gone. Good for films in space.
+With this on, every bomb goes off like it does in space. The fire swells as a ball in all directions, slower and slower, and nothing rises. Debris, loose objects and you float too, within about 25 meters (more for large explosions) and until the smoke is gone. Good for films in space.
 
 ## The shock wave
-You can see it as a dome of white fog that races ahead of the fire, as far as it has any force. It breaks windows, sets off fuel tanks, and shoves loose things and you. It bounces off the ground and walls. More fuel and more force make it go further. The fog is condensation, see below. Without it the wave is still there.
+You can see it as a dome of white fog that races ahead of the fire, as far as it has any force. It breaks windows, sets off fuel tanks, and shoves loose things and you. It bounces off the ground and walls, and gets weaker with distance like it was measured for real explosions. More fuel and more force make it stronger and go further. The fog is condensation, see below. Without it the wave is still there.
 
 ## Condensation
-The air around the explosion is damp. Where the fire pulls it up or sucks it thin it cools down, and you see white fog: caps on top, rings around it and a collar around the stem, like on a nuclear cloud. It's worked out from how the air moves, so it's different each time. "Humidity" in the menu sets how damp the air is, for this and for the fog of the shock wave. In dry air there's hardly any, and at 0 there's none.
+The air around the explosion is damp. Where the fire pulls it up or sucks it thin it cools down, and you see white fog: caps on top, rings around it and a collar around the stem, like on a nuclear cloud. It's worked out from how the air moves, so it's different each time. "Humidity" in the menu sets how damp the air is, for this and for the fog of the shock wave. The normal value is 75%, that's air as damp as it can really be. Above that is overdrive. In dry air there's hardly any, and at 0 there's none. It's only for the looks, and the same for all presets.
 
 ## Presets
 - __Default__: a good, solid explosion
@@ -55,6 +55,7 @@ Where 1 is the normal value, 2 is twice as much.
 - __Detail__: how many bits the fuel is divided in to. Lower is faster.
 
 ## Known limitations
+- __Very large bombs see buildings less exactly.__ The cells of the air are 1 meter for a normal bomb, and up to 2.5 meters for the largest. Narrow corridors and doors get blurry then.
 - __Photo mode doesn't work properly.__ The flames are flat pictures that turn to the camera, but Teardown doesn't tell mods where the camera of photo mode is. As soon as you move it to another side, you see the flames on edge. Camera mods don't have this problem.
 
 ## For developers
