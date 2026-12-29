@@ -206,7 +206,7 @@ A set of options is one text: the version, then `type;value;key;name` for each o
 
 ## Publishing
 - When a mod is uploaded for the first time, Teardown puts an `id.txt` in the folder, with the key it got. With that file there it's an update of that mod, and not a new one. It's in `.gitignore`, so a copy from GitHub never has somebody else's key. Keep a backup of yours.
-- The text in the workshop is `description` in `info.txt`.
+- The text in the workshop is `description` in `info.txt`. The mod menu of the game shows it too, and doesn't know the tags of Steam like `[h1]`, so leave those out.
 
 ## Tools
 These are in the repository, and not in the mod that players get. They need Lua 5.1, and the ones in Python need Python 3.
