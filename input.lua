@@ -2,6 +2,7 @@
 #include "script/Defs.lua"
 #include "script/OptionSet.lua"
 #include "script/Bombs.lua"
+#include "script/Scatter.lua"
 
 plantRate = 0.3
 plantTimer = 0
@@ -52,9 +53,7 @@ function handleInput(dt)
 				elseif hit then
 					if plantMode == PLANT_STICK then
 						-- stick it to a surface
-						local normal_q = quat_between_vecs(Vec(0,1,0), normal)
-						local drop_pos = VecAdd(camera.pos, VecScale(shoot_dir, dist))
-						table.insert(bombs, createBomb(Spawn("MOD/prefab/Decoder.xml", Transform(drop_pos, normal_q), false, true)[2], normal))
+						stickBomb(VecAdd(camera.pos, VecScale(shoot_dir, dist)), normal)
 						plantTimer = plantRate
 					elseif infuseInProgress == false then -- unlocked on key up
 						-- sabotaging a shape
@@ -82,14 +81,13 @@ function handleInput(dt)
 
 		if InputPressed(KEY.CLEAR.key) then
 			clearBombs()
+			toScatter = 0
 			clearAirs()
 			waves = {}
 			relightSpots = {}
 		end
 
-		if InputPressed(KEY.ZERO_G.key) then
-			setGravityMode(gravityMode % #GRAVITY_MODES + 1)
-		end
+		if InputPressed(KEY.SCATTER.key) then scatterBombs() end
 
 		if InputPressed(KEY.PLANT_MODE.key) then
 			setPlantMode(plantMode % #PLANT_MODES + 1)

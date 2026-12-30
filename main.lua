@@ -9,6 +9,7 @@
 #include "script/Fires.lua"
 #include "script/Waves.lua"
 #include "script/Bombs.lua"
+#include "script/Scatter.lua"
 #include "script/Presets.lua"
 
 ------------------------------------------------
@@ -35,6 +36,7 @@ end
 
 function tick(dt)
 	handleInput(dt)
+	if toScatter > 0 then scatterTick() end
 	scanBrokenTick()
 	waveTick(dt)
 	detonationTick(dt)
@@ -66,6 +68,7 @@ function loadModes()
 	local savedDetonate = tonumber(GetString(REG.TOOL_DETONATE_MODE))
 	local savedGravity = tonumber(GetString(REG.TOOL_GRAVITY_MODE))
 	bombSpacing.value = tonumber(GetString(REG.TOOL_SPACING)) or bombSpacing.value
+	scatterCount.value = tonumber(GetString(REG.TOOL_SCATTER)) or scatterCount.value
 	humidity.value = tonumber(GetString(REG.TOOL_HUMIDITY)) or humidity.value
 	if savedGravity ~= nil and GRAVITY_MODES[savedGravity] ~= nil then gravityMode = savedGravity end
 	if savedPlant ~= nil and PLANT_MODES[savedPlant] ~= nil then plantMode = savedPlant end
@@ -90,6 +93,7 @@ end
 -- the ones that are the same for all presets
 function saveSliders()
 	SetString(REG.TOOL_SPACING, bombSpacing.value)
+	SetString(REG.TOOL_SCATTER, scatterCount.value)
 	SetString(REG.TOOL_HUMIDITY, humidity.value)
 end
 

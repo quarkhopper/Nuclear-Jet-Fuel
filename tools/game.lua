@@ -63,6 +63,7 @@ WORLDS = {
 	ground = function() addBox("rock", -60, -20, -60, 60, -1.5, 60) addBox("dirt", -60, -1.5, -60, 60, 0, 60) end,
 	wood = function() WORLDS.ground() addRoom("wood", 4, 3, 4, 0.2, true) end,
 	brick = function() WORLDS.ground() addRoom("masonry", 4, 3, 4, 0.4, true) end,
+	yard = function() addBox("dirt", -12, -8, -12, 12, 0, 12) addRoom("masonry", 4, 3, 4, 0.4, true) end,
 	bunker = function() WORLDS.ground() addRoom("hardmetal", 4, 3, 4, 0.5, false) end,
 	-- a street between two rows of houses
 	houses = function()
@@ -147,6 +148,9 @@ function QueryClosestPoint(pos, dist)
 	return nearest ~= nil, nearest
 end
 
+function QueryAabbShapes() return boxes end
+function IsPointInBoundaries() return true end
+function IsPointInWater() return false end
 function GetShapeMaterialAtPosition(box) return box.material end
 
 function MakeHole(pos, soft, medium, hard)
@@ -277,11 +281,12 @@ end
 function Spawn(_, transform) return {1, newBomb(transform.pos)} end
 function GetShapeVoxelCount(shape) return bombShapes[shape - 1000].gone and 0 or 5 end
 function GetShapeBounds(shape)
+	if type(shape) == "table" then return Vec(shape[1], shape[2], shape[3]), Vec(shape[4], shape[5], shape[6]) end
 	local pos = shape == TANK and tankPos or bombShapes[shape - 1000].pos
 	return VecSub(pos, Vec(0.1, 0.1, 0.1)), VecAdd(pos, Vec(0.1, 0.1, 0.1))
 end
 function IsShapeBroken(shape) return bombShapes[shape - 1000].broken end
-function HasTag() return true end
+function HasTag(shape) return type(shape) == "number" end
 function Delete(shape) if type(shape) == "number" then bombShapes[shape - 1000].gone = true end end
 TANK = 999
 function FindShapes(tag)

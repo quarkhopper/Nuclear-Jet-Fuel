@@ -2,6 +2,7 @@
 #include "script/Defs.lua"
 #include "script/OptionSet.lua"
 #include "script/Bombs.lua"
+#include "script/Scatter.lua"
 #include "script/Presets.lua"
 
 -- One screen: presets on the left, options of the preset in use on the right.
@@ -48,12 +49,12 @@ function drawLegend()
 			drawLegendLine(KEY.DETONATE, "Detonate: "..DETONATE_MODES[detonateMode].name)
 			drawLegendLine(KEY.PLANT_MODE, "Change how to plant")
 			drawLegendLine(KEY.DETONATE_MODE, "Change how to detonate")
-			drawLegendLine(KEY.ZERO_G, "Gravity: "..GRAVITY_MODES[gravityMode].name)
+			drawLegendLine(KEY.SCATTER, "Scatter "..scatterCount.value.." around the map")
 			drawLegendLine(KEY.CLEAR, "Clear all bombs and fire")
 		UiPop()
 		UiPush()
 			UiTranslate(10, UiHeight() - 10)
-			UiText("Bombs: "..(#bombs + #toDetonate))
+			UiText("Bombs: "..(#bombs + #toDetonate)..(toScatter > 0 and " + "..toScatter.." on their way" or ""))
 		UiPop()
 		UiPush()
 			UiAlign("center")
@@ -124,7 +125,7 @@ function drawMenu()
 			drawOptionRows()
 		UiPop()
 		UiPush()
-			UiTranslate(MENU.SIDE_WIDTH + 30, 630)
+			UiTranslate(MENU.SIDE_WIDTH + 30, 590)
 			drawOptionRow(humidity)
 			UiTranslate(0, 46)
 			drawModeRow("Gravity", GRAVITY_MODES, gravityMode, setGravityMode)
@@ -134,6 +135,8 @@ function drawMenu()
 			drawModeRow("Detonating", DETONATE_MODES, detonateMode, setDetonateMode)
 			UiTranslate(0, 46)
 			drawOptionRow(bombSpacing)
+			UiTranslate(0, 46)
+			drawOptionRow(scatterCount)
 			UiTranslate(0, 62)
 			drawMenuButtons()
 		UiPop()

@@ -7,7 +7,7 @@ description: Test or look at a change to Nuclear Jet Fuel without the game. Use 
 
 Run everything from the root of the repository. It needs `lua5.1`; pictures also need `pip install numpy opencv-python`.
 
-- `lua5.1 tools/test.lua` checks everything, in about 4 minutes. One test: `lua5.1 tools/test.lua debris` (also `crowd`, `menu`, `bombs`, `fire`, `condensation`, `shock wave`).
+- `lua5.1 tools/test.lua` checks everything, in about 4 minutes. One test: `lua5.1 tools/test.lua debris` (also `crowd`, `menu`, `bombs`, `scatter`, `fire`, `condensation`, `shock wave`).
 - `python tools/preview.py out.png --set fuel=5000 --meters 100` draws one. See `--help` for worlds, presets, night, and comparing two versions. Look at the picture yourself.
 - `MOD=../other-copy lua5.1 tools/test.lua` tests another copy.
 

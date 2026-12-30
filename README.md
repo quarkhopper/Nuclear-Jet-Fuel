@@ -11,13 +11,16 @@ Everything you see comes from that. Nothing in the code knows about mushrooms, w
 | X | Detonate |
 | M | Change how to plant: stick it to a surface, drop it in front of you, or turn an object into a bomb |
 | B | Change how to detonate: all or one, oldest or newest first |
-| N | Zero G mode, on and off |
+| N | Scatter bombs around the map |
 | V | Clear all bombs and fire |
 
 The keys can be changed in the options of the mod. A bomb that gets broken goes off too, so they set each other off. "Seconds between bombs" in the menu spaces them out when you detonate all of them, up to 20 seconds. At 0 they all go off together. Bombs use the preset that's active when they go off.
 
+## Scattering bombs
+N sticks 10 bombs to random places around the map, on floors, walls and ceilings, indoors and outdoors. They're always within reach of a place where you can stand. "Bombs to scatter around the map at once" in the menu changes how many, up to 50. They're the same as the ones you plant yourself: X detonates them and V clears them. Only a few explosions fit at the same time, so with a lot of them the rest wait for their turn.
+
 ## Zero G mode
-With this on, every bomb goes off like it does in space. The fire swells as a ball in all directions, slower and slower, and nothing rises. Debris, loose objects and you float too, within about 25 meters (more for large explosions) and until the smoke is gone. Good for films in space.
+You can turn this on in the menu, with "Gravity". With it, every bomb goes off like it does in space. The fire swells as a ball in all directions, slower and slower, and nothing rises. Debris, loose objects and you float too, within about 25 meters (more for large explosions) and until the smoke is gone. Good for films in space.
 
 ## The shock wave
 You can see it as a dome of white fog that races ahead of the fire, as far as it has any force. It breaks windows, sets off fuel tanks, and shoves loose things and you. It bounces off the ground and walls, and gets weaker with distance like it was measured for real explosions. More fuel and more force make it stronger and go further. The fog is condensation, see below. Without it the wave is still there.

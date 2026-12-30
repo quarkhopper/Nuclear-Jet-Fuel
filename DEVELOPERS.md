@@ -14,6 +14,7 @@
 - [How to...](#how-to)
 - [Speed](#speed)
 - [Things that went wrong before](#things-that-went-wrong-before)
+- [Scattering](#scattering)
 - [What's saved](#whats-saved)
 - [Publishing](#publishing)
 
@@ -36,6 +37,7 @@ __Everything has to come from that.__ There's no code for mushrooms, windows, ch
 | `script/Waves.lua` | The shock wave: points that go straight on and bounce, apart from the air. It breaks windows, sets off fuel tanks, pushes things, and you can see it as fog. Its numbers are in `WAVE` |
 | `script/Vapor.lua` | Condensation: parcels of damp air that go along with the air in `Air.lua`, and turn to fog when they're lifted or the pressure is low. Only for the looks. How damp the air is comes from the `humidity` slider: 75 is as damp as real air can be, more is overdrive (`dampness`). The rest is in `VAPOR` |
 | `script/Bombs.lua` | Bombs, detonating them, and `bombValues`: what the options mean for the air |
+| `script/Scatter.lua` | Finds places around the map for bombs. Its numbers are in `SCATTER` |
 | `script/Fires.lua` | Fires that Teardown spreads |
 | `script/OptionSet.lua` | The list of options, and saving them |
 | `script/Presets.lua` | Presets that come with the mod, and the ones that users save |
@@ -48,11 +50,12 @@ It's all plain functions and tables, without objects that have methods. Teardown
 ## What happens when
 Every `tick`:
 1. `handleInput`
-2. `scanBrokenTick`: bombs that got broken go off too
-3. `waveTick`: moves the shock waves, and does what they do to things
-4. `detonationTick`: sets off the bombs whose turn it is
-5. `airTick`: for each explosion, `stepAir` when it's time for that, and always `drawAir`. The half of the shock waves behind it is drawn before that, and the half in front after it (`drawWaves`)
-6. `lightFiresTick`: starts a few of the fires that the explosion asked for
+2. `scatterTick`: sticks a few bombs to random places, when there are some to come
+3. `scanBrokenTick`: bombs that got broken go off too
+4. `waveTick`: moves the shock waves, and does what they do to things
+5. `detonationTick`: sets off the bombs whose turn it is
+6. `airTick`: for each explosion, `stepAir` when it's time for that, and always `drawAir`. The half of the shock waves behind it is drawn before that, and the half in front after it (`drawWaves`)
+7. `lightFiresTick`: starts a few of the fires that the explosion asked for
 
 `detonate` in `Bombs.lua` calls `explodeAir(pos, fuel, values, look, others)`. That finds air that's already there (`findAir`) or makes new air (`createAir`), and adds a source of gas and the bits. Then `startWave` starts the shock wave.
 
@@ -195,9 +198,14 @@ Nearly all time goes to the Lua code. For a large explosion about 60% of it is `
 - __Black smoke in front of the fire at the start.__ `IGNITE` begins at 0 and takes `BLAST` seconds to get to its normal value, and `FLASH` hides the rest.
 - __It crashes for a bomb inside of something solid.__ There's no air to go off in. `openSpot` looks for some, and if there's none `explodeAir` returns false.
 
+## Scattering
+`scatterBombs` sets how many are to come. `scatterTick` does `TRIES` tries in each tick, until they're all there or nothing was found `GIVE_UP` times in a row. One try is:
+1. `findStandingPlace`: a random point in the map, and from there down to a floor with enough room to stand on it. Every other bomb first looks for a point with something above it, or nearly all of them would be outdoors.
+2. `findSurface`: from the eyes of somebody who stands there it looks in random directions. What's within `REACH` gets the bomb. That's why you can always get to them, and none are inside of a wall.
+
 ## What's saved
 In the registry, below `savegame.mod.tool.jetfuel.quarkhopper`. That's the name of the mod this started as, and changing it would lose everything that users saved:
-- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `damp` (the humidity slider)
+- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `scatter`, `damp` (the humidity slider)
 - `active`: the id of the preset in use
 - `edits.<id>`: changes to a preset, only the options that differ
 - `preset.<slot>.name`, `.base` and `.options`: presets of the user

@@ -35,11 +35,11 @@ tests[#tests + 1] = {"menu", function()
 	check(activePreset.name == "A" and TOOL.soot.value == 1.9, "it can be saved under another name", activePreset.name)
 	click = "Done" frame()
 	check(not editingOptions, "the menu closes")
-	press.n = true frame()
-	humidity.value = 30
+	setGravityMode(GRAVITY_ZERO)
+	humidity.value, scatterCount.value = 30, 25
 	saveSliders()
 	newGame("ground", true)
-	check(activePreset.name == "A" and gravityMode == GRAVITY_ZERO and humidity.value == 30, "everything is still there the next time")
+	check(activePreset.name == "A" and gravityMode == GRAVITY_ZERO and humidity.value == 30 and scatterCount.value == 25, "everything is still there the next time")
 end}
 
 tests[#tests + 1] = {"bombs", function()
@@ -65,6 +65,33 @@ tests[#tests + 1] = {"bombs", function()
 	detonateAll()
 	check(runOut(10) < 10, "one that's deep in the ground doesn't get stuck")
 	check(next(airNormal) == nil, "the values of a bomb don't stay behind")
+end}
+
+tests[#tests + 1] = {"scatter", function()
+	newGame("yard")
+	scatterCount.value = 50
+	press.n = true frame()
+	check(#bombs + toScatter == 50 and toScatter > 0, "they come a few at a time")
+	frame(300)
+	check(#bombs == 50, "all of them find a place", #bombs)
+	local inside, high, wrong = 0, 0, 0
+	for i = 1, #bombs do
+		local pos, away = get_shape_center(bombs[i].shape), bombs[i].dir
+		if math.abs(pos[1]) < 4.01 and math.abs(pos[3]) < 4.01 and pos[2] < 3.01 then inside = inside + 1 end
+		if pos[2] > 0.5 then high = high + 1 end
+		-- in the open, with something right behind it that isn't glass
+		local hit, dist, _, shape = QueryRaycast(VecAdd(pos, VecScale(away, 0.05)), VecScale(away, -1), 0.1)
+		if not hit or dist == 0 or shape.material == "glass" or pos[2] < -0.01 then wrong = wrong + 1 end
+	end
+	check(wrong == 0, "they stick to the outside of something", wrong.." wrong")
+	check(inside > 5 and inside < 50, "indoors and outdoors", inside.." indoors")
+	check(high > 5, "on walls and the ceiling too", high)
+	press.n = true frame()
+	press.v = true frame(2)
+	check(#bombs == 0 and toScatter == 0, "V stops it")
+	newGame("space")
+	press.n = true frame(200)
+	check(#bombs == 0 and toScatter == 0, "it gives up when there's no place")
 end}
 
 tests[#tests + 1] = {"fire", function()

@@ -21,6 +21,12 @@ function createBomb(shape, dir)
 	return {shape = shape, dir = dir}
 end
 
+-- normal is that of the surface
+function stickBomb(pos, normal)
+	local place = Transform(pos, quat_between_vecs(Vec(0, 1, 0), normal))
+	bombs[#bombs + 1] = createBomb(Spawn("MOD/prefab/Decoder.xml", place, false, true)[2], normal)
+end
+
 function clearBombs()
 	local shapes = FindShapes("decoder", true)
 	for i=1, #shapes do Delete(shapes[i]) end
