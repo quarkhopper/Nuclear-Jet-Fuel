@@ -17,10 +17,10 @@ Everything you see comes from that. Nothing in the code knows about mushrooms, w
 The keys can be changed in the options of the mod. A bomb that gets broken goes off too, so they set each other off. "Seconds between bombs" in the menu spaces them out when you detonate all of them, up to 20 seconds. At 0 they all go off together. Bombs use the preset that's active when they go off.
 
 ## Rockets
-Choose "Fire a rocket" with M or in the menu, and LMB fires one. It flies straight to where you aim, and brings a bomb with the active preset. It goes off by itself, X isn't needed. The slider "Rockets: meters before the target" in the menu is the fuse:
+Choose "Fire a rocket" with M or in the menu, and LMB fires one. It flies straight to where you aim, and brings a bomb with the active preset. It goes off by itself, X isn't needed. The slider "Rockets: meters into the target" in the menu is the fuse:
 - __0__: on impact.
-- __Above 0__: that many meters before it gets there, up to 20. When the target is already closer than that, it goes off right in front of you.
-- __Below 0__: it drills that far in to the target first, up to 10 meters, and makes a hole through everything on its way. So with -3 it goes through the wall and explodes in the room behind it. What can't be broken stops it, and then it goes off right there.
+- __Above 0__: it drills that far in to the target first, up to 10 meters, and makes a hole through everything on its way. So with 3 it goes through the wall and explodes in the room behind it. What can't be broken stops it, and then it goes off right there.
+- __Below 0__: that many meters before it gets there, up to 20. When the target is already closer than that, it goes off right in front of you.
 
 Glass and leaves count as a target too. A rocket that something else breaks goes off where it is, and one that hits nothing is gone after 300 meters.
 

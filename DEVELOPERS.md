@@ -207,11 +207,11 @@ Nearly all time goes to the Lua code. For a large explosion about 60% of it is `
 2. `findSurface`: from the eyes of somebody who stands there it looks in random directions. What's within `REACH` gets the bomb. That's why you can always get to them, and none are inside of a wall.
 
 ## Rockets
-`moveRocket` looks along the path as far as the rocket goes in this tick, and the fuse further. When something is there, it puts the rocket exactly where it has to go off, so that doesn't depend on the frame rate. With a fuse below 0 `drillRocket` takes over from the point of impact. It goes on in steps of `DRILL` meters and makes a hole wherever there's something. It stops at `ROCKET_STOPS`, or when `MakeHole` cuts nothing. `pos` is the nose, and the model is behind that, or it would break on its own holes.
+`moveRocket` looks along the path as far as the rocket goes in this tick, and further when the fuse is below 0. When something is there, it puts the rocket exactly where it has to go off, so that doesn't depend on the frame rate. With a fuse above 0 `drillRocket` takes over from the point of impact. It goes on in steps of `DRILL` meters and makes a hole wherever there's something. It stops at `ROCKET_STOPS`, or when `MakeHole` cuts nothing. `pos` is the nose, and the model is behind that, or it would break on its own holes.
 
 ## What's saved
 In the registry, below `savegame.mod.tool.jetfuel.quarkhopper`. That's the name of the mod this started as, and changing it would lose everything that users saved:
-- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `scatter`, `fuse`, `damp` (the humidity slider)
+- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `scatter`, `depth` (the fuse of rockets), `damp` (the humidity slider)
 - `active`: the id of the preset in use
 - `edits.<id>`: changes to a preset, only the options that differ
 - `preset.<slot>.name`, `.base` and `.options`: presets of the user

@@ -3,10 +3,10 @@
 #include "OptionSet.lua"
 #include "Bombs.lua"
 
--- Rockets that bring a bomb somewhere. They fly straight on. The fuse is how far before the target it goes off. Below 0 it goes
--- that far in to the target first, and makes a hole through everything on its way.
+-- Rockets that bring a bomb somewhere. They fly straight on. The fuse is how far in to the target it goes off, and it makes a
+-- hole through everything on its way there. Below 0 it goes off that far before the target.
 ROCKET = {
-	SPEED = 90, -- m/s
+	SPEED = 75, -- m/s
 	PAUSE = 0.5, -- seconds between rockets when you hold the button
 	FURTHEST = 300, -- meters, then it's gone
 	HOLE = 0.35, -- meters, the radius of what it drills
@@ -20,12 +20,12 @@ ROCKET_STOPS = {rock = true, heavymetal = true, unphysical = true}
 
 rockets = {}
 launchSound = LoadSound("MOD/snd/rocket_launch.ogg")
-fuse = create_mode_option(option_type.numeric, 0, "fuse", "Rockets: meters before the target (below 0 = drills in to it)")
-OPTION_RANGES.fuse = {-10, 20, 0.5}
+fuse = create_mode_option(option_type.numeric, 0, "fuse", "Rockets: meters into the target (below 0 = before it)")
+OPTION_RANGES.fuse = {-20, 10, 0.5}
 
 function fuseText()
 	if fuse.value == 0 then return "on impact" end
-	return math.abs(fuse.value).." m "..(fuse.value > 0 and "before" or "in to").." the target"
+	return math.abs(fuse.value).." m "..(fuse.value < 0 and "before" or "into").." the target"
 end
 
 function fireRocket(from, dir)
@@ -64,12 +64,12 @@ function moveRocket(rocket, step)
 	if rocket.drilled == nil then
 		-- other rockets aren't a target
 		for i=1, #rockets do QueryRejectShape(rockets[i].shape) end
-		local hit, dist, out = QueryRaycast(rocket.pos, rocket.dir, step + math.max(rocket.fuse, 0))
-		if hit and rocket.fuse < 0 then
+		local hit, dist, out = QueryRaycast(rocket.pos, rocket.dir, step + math.max(-rocket.fuse, 0))
+		if hit and rocket.fuse > 0 then
 			rocket.pos, rocket.drilled, step = VecAdd(rocket.pos, VecScale(rocket.dir, dist)), 0, step - dist
 		else
 			-- when the target is closer than that from the start, it goes off right away
-			if hit then done, normal, step = true, rocket.fuse == 0 and out or nil, math.max(dist - rocket.fuse, 0) end
+			if hit then done, normal, step = true, rocket.fuse == 0 and out or nil, math.max(dist + rocket.fuse, 0) end
 			rocket.pos = VecAdd(rocket.pos, VecScale(rocket.dir, step))
 		end
 	end
@@ -82,7 +82,7 @@ end
 -- Goes on through whatever is in the way, until it's as deep as the fuse says or something is too hard. Returns the same
 function drillRocket(rocket, step)
 	while step > 0 do
-		local far = math.min(ROCKET.DRILL, step, -rocket.fuse - rocket.drilled)
+		local far = math.min(ROCKET.DRILL, step, rocket.fuse - rocket.drilled)
 		for i=1, #rockets do QueryRejectShape(rockets[i].shape) end
 		local hit, dist, out, shape = QueryRaycast(rocket.pos, rocket.dir, far + 0.05)
 		if hit and (ROCKET_STOPS[GetShapeMaterialAtPosition(shape, VecAdd(rocket.pos, VecScale(rocket.dir, dist + 0.05)))]
@@ -92,7 +92,7 @@ function drillRocket(rocket, step)
 			return true, dist > 0 and out or VecScale(rocket.dir, -1)
 		end
 		rocket.pos, rocket.drilled, step = VecAdd(rocket.pos, VecScale(rocket.dir, far)), rocket.drilled + far, step - far
-		if rocket.drilled >= -rocket.fuse - 0.001 then return true end
+		if rocket.drilled >= rocket.fuse - 0.001 then return true end
 	end
 	return false
 end
