@@ -27,6 +27,7 @@ function VecCross(a, b) return {a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * 
 -- the camera never turns, so all that's left of a rotation is how far a picture is turned
 function Transform(pos, rot) return {pos = pos and VecCopy(pos) or Vec(), rot = rot} end
 function Quat() return {0} end
+function QuatLookAt() return {0} end
 function QuatAlignXZ(x) return {math.deg(math.atan2(x[2], x[1]))} end
 function TransformToParentVec(_, v) return v end
 function TransformToParentPoint(t, p) return VecAdd(t.pos, p) end
@@ -97,6 +98,7 @@ local function isGone(x, y, z, hardness)
 end
 
 function QueryRequire() end
+function QueryRejectShape() end
 
 function QueryRaycast(from, dir, dist)
 	local best, found, normal = dist, nil, nil
@@ -278,7 +280,12 @@ function plantBombs(places)
 	bombs = {}
 	for i = 1, #places do bombs[i] = createBomb(newBomb(places[i]), Vec(0, 1, 0)) end
 end
-function Spawn(_, transform) return {1, newBomb(transform.pos)} end
+function Spawn(_, transform)
+	local shape = newBomb(transform.pos)
+	return {shape, shape}
+end
+function SetBodyTransform(shape, transform) bombShapes[shape - 1000].pos = transform.pos end
+function SetBodyDynamic() end
 function GetShapeVoxelCount(shape) return bombShapes[shape - 1000].gone and 0 or 5 end
 function GetShapeBounds(shape)
 	if type(shape) == "table" then return Vec(shape[1], shape[2], shape[3]), Vec(shape[4], shape[5], shape[6]) end
@@ -366,10 +373,11 @@ function DrawSprite(sprite, transform, width, height, r, g, b, alpha)
 	if onSprite then onSprite(sprites[sprite], transform, width, height, r, g, b, alpha) end
 end
 function PointLight(_, _, _, _, power) assert(power == power, "wrong light") end
+function SpawnParticle(pos) assert(pos[1] == pos[1], "wrong particle") COUNT.particles = COUNT.particles + 1 end
 function DrawShapeOutline() end
 function DrawShapeHighlight() end
 
-for _, name in ipairs({"UiPush", "UiPop", "UiFont", "UiTextOutline", "UiColor", "UiAlign", "UiTranslate", "UiRect", "UiWordWrap", "UiMakeInteractive"}) do
+for _, name in ipairs({"ParticleReset", "ParticleType", "ParticleTile", "ParticleColor", "ParticleEmissive", "ParticleAlpha", "ParticleRadius", "ParticleDrag", "UiPush", "UiPop", "UiFont", "UiTextOutline", "UiColor", "UiAlign", "UiTranslate", "UiRect", "UiWordWrap", "UiMakeInteractive"}) do
 	_G[name] = function() end
 end
 function UiCenter() return 960 end
@@ -409,7 +417,7 @@ end
 
 function newGame(world, keepSaved)
 	boxes, holes, holeCells, fires, objects, bombShapes, later = {}, {}, {}, {}, {}, {}, {}
-	COUNT = {holes = 0, explosions = 0, paint = 0, sounds = 0, sprites = 0, tank = 0}
+	COUNT = {holes = 0, explosions = 0, paint = 0, sounds = 0, sprites = 0, tank = 0, particles = 0}
 	player = {pos = Vec(8, 0, 6), velocity = Vec(), health = 1, fastest = 0}
 	cameraPos, tankPos = Vec(0, 10, 60), Vec(8, 0.5, 0)
 	press, click, screen, sprites, clock, onSprite = {}, nil, {}, {}, 0, nil

@@ -3,6 +3,7 @@
 #include "script/OptionSet.lua"
 #include "script/Bombs.lua"
 #include "script/Scatter.lua"
+#include "script/Rockets.lua"
 #include "script/Presets.lua"
 
 -- One screen: presets on the left, options of the preset in use on the right.
@@ -45,7 +46,7 @@ function drawLegend()
 			UiTranslate(10, LEGEND_TEXT_SIZE + 10)
 			drawLegendLine(KEY.OPTIONS, "Menu")
 			UiTranslate(0, 14)
-			drawLegendLine(KEY.PLANT, "Plant: "..PLANT_MODES[plantMode].name)
+			drawLegendLine(KEY.PLANT, "Plant: "..PLANT_MODES[plantMode].name..(plantMode == PLANT_ROCKET and ", goes off "..fuseText() or ""))
 			drawLegendLine(KEY.DETONATE, "Detonate: "..DETONATE_MODES[detonateMode].name)
 			drawLegendLine(KEY.PLANT_MODE, "Change how to plant")
 			drawLegendLine(KEY.DETONATE_MODE, "Change how to detonate")
@@ -127,17 +128,19 @@ function drawMenu()
 		UiPush()
 			UiTranslate(MENU.SIDE_WIDTH + 30, 590)
 			drawOptionRow(humidity)
-			UiTranslate(0, 46)
+			UiTranslate(0, 40)
 			drawModeRow("Gravity", GRAVITY_MODES, gravityMode, setGravityMode)
-			UiTranslate(0, 46)
+			UiTranslate(0, 40)
 			drawModeRow("Planting", PLANT_MODES, plantMode, setPlantMode)
-			UiTranslate(0, 46)
+			UiTranslate(0, 40)
 			drawModeRow("Detonating", DETONATE_MODES, detonateMode, setDetonateMode)
-			UiTranslate(0, 46)
+			UiTranslate(0, 40)
 			drawOptionRow(bombSpacing)
-			UiTranslate(0, 46)
+			UiTranslate(0, 40)
 			drawOptionRow(scatterCount)
-			UiTranslate(0, 62)
+			UiTranslate(0, 40)
+			drawOptionRow(fuse)
+			UiTranslate(0, 52)
 			drawMenuButtons()
 		UiPop()
 	UiPop()
@@ -417,7 +420,7 @@ nameKeys = {}
 for letter in string.gmatch("abcdefghijklmnopqrstuvwxyz0123456789", ".") do
 	nameKeys[#nameKeys + 1] = letter
 end
-numberKeys = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "."}
+numberKeys = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "-"}
 
 function handleTyping()
 	if InputPressed("return") then
@@ -458,7 +461,7 @@ function typeNumberKey()
 	if string.len(typedText) >= 9 then return end
 	for i = 1, #numberKeys do
 		local key = numberKeys[i]
-		if InputPressed(key) and not (key == "." and string.find(typedText, ".", 1, true)) then
+		if InputPressed(key) and not (key == "." and string.find(typedText, ".", 1, true)) and not (key == "-" and typedText ~= "") then
 			typedText = typedText..key
 			return
 		end

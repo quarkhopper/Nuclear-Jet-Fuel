@@ -94,6 +94,53 @@ tests[#tests + 1] = {"scatter", function()
 	check(#bombs == 0 and toScatter == 0, "it gives up when there's no place")
 end}
 
+tests[#tests + 1] = {"rockets", function()
+	-- where it goes off, and how long that takes
+	local function fire(meters, from, dir, world)
+		newGame(world or "brick") quick()
+		loadPresetById("smallcharge")
+		fuse.value = meters
+		local place, before, start = nil, detonate, clock
+		detonate = function(bomb) place = VecCopy(bomb.pos) return before(bomb) end
+		fireRocket(from, dir)
+		repeat frame() until place or #rockets == 0
+		detonate = before
+		return place, clock - start
+	end
+	local out, wall = Vec(20, 1.7, -2.5), 4.4
+	local west = Vec(-1, 0, 0)
+	local pos, time = fire(0, out, west)
+	check(pos and math.abs(pos[1] - wall) < 0.05, "0 is on impact", pos and round(pos[1]))
+	check(math.abs(time - (20 - wall) / ROCKET.SPEED) < 0.05, "as fast as it should", round(time * 1000).." ms")
+	check(#airs == 1 and COUNT.particles > 5, "it explodes, and leaves smoke behind")
+	check(math.abs(fire(3, out, west)[1] - wall - 3) < 0.05, "3 meters before the target")
+	check(math.abs(fire(3, Vec(6, 1.7, -2.5), west)[1] - 6) < 0.05, "right away when that's closer than the fuse")
+	pos = fire(-3, out, west)
+	check(math.abs(pos[1] - wall + 3) < 0.05, "3 meters behind it", round(pos[1]))
+	check(not QueryRaycast(out, west, 20 - pos[1]), "with a hole all the way there")
+	check(airs[1] and #airs[1].bits > 100, "and it explodes in the room")
+	pos = fire(-9.5, out, west)
+	check(math.abs(pos[1] - wall + 9.5) < 0.05, "through two walls", round(pos[1]))
+	pos = fire(-5, Vec(0, 1, 30), Vec(0, 0, -1), "hall")
+	check(math.abs(pos[3] - 3) < 0.05 and #rockets == 0, "it goes off where it can't go any further", round(pos[3]))
+	check(airs[1] and #airs[1].bits > 100, "and it explodes there")
+	local drill = MakeHole
+	MakeHole = function(...) if #rockets > 0 then return 0 end return drill(...) end
+	pos = fire(-3, out, west)
+	MakeHole = drill
+	check(math.abs(pos[1] - wall) < 0.05 and airs[1] and #airs[1].bits > 100, "an unbreakable wall is the same as an impact", round(pos[1]))
+	pos = fire(-1.2, Vec(20, 8, 20), Vec(0, -1, 0))
+	frame(8)
+	check(math.abs(pos[2] + 1.2) < 0.05 and airs[1] and #airs[1].bits > 100, "in the ground", round(pos[2]))
+	check(fire(0, Vec(0, 5, 0), Vec(0, 1, 0)) == nil and #airs == 0, "in to the sky it's just gone")
+	newGame("ground") quick()
+	setPlantMode(PLANT_ROCKET)
+	press.lmb = true frame()
+	check(#rockets == 1 and onScreen("goes off on impact"), "LMB fires one")
+	press.v = true frame()
+	check(#rockets == 0 and bombShapes[1].gone, "V clears it")
+end}
+
 tests[#tests + 1] = {"fire", function()
 	newGame("ground")
 	loadPresetById("default")

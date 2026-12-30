@@ -59,14 +59,16 @@ REG.TOOL_DETONATE_MODE = REG.TOOL_NAME .. REG.DELIM .. "detonatemode"
 REG.TOOL_GRAVITY_MODE = REG.TOOL_NAME .. REG.DELIM .. "gravitymode"
 REG.TOOL_SPACING = REG.TOOL_NAME .. REG.DELIM .. "spacing"
 REG.TOOL_SCATTER = REG.TOOL_NAME .. REG.DELIM .. "scatter"
+REG.TOOL_FUSE = REG.TOOL_NAME .. REG.DELIM .. "fuse"
 REG.TOOL_HUMIDITY = REG.TOOL_NAME .. REG.DELIM .. "damp"
 
 PLANT_MODES = {
 	{name = "Stick to surfaces"},
 	{name = "Drop in front of you"},
-	{name = "Turn objects into bombs"}
+	{name = "Turn objects into bombs"},
+	{name = "Fire a rocket"}
 }
-PLANT_STICK, PLANT_DROP, PLANT_INFUSE = 1, 2, 3
+PLANT_STICK, PLANT_DROP, PLANT_INFUSE, PLANT_ROCKET = 1, 2, 3, 4
 
 DETONATE_MODES = {
 	{name = "All, oldest first"},

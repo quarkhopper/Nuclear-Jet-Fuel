@@ -15,6 +15,7 @@
 - [Speed](#speed)
 - [Things that went wrong before](#things-that-went-wrong-before)
 - [Scattering](#scattering)
+- [Rockets](#rockets)
 - [What's saved](#whats-saved)
 - [Publishing](#publishing)
 
@@ -38,6 +39,7 @@ __Everything has to come from that.__ There's no code for mushrooms, windows, ch
 | `script/Vapor.lua` | Condensation: parcels of damp air that go along with the air in `Air.lua`, and turn to fog when they're lifted or the pressure is low. Only for the looks. How damp the air is comes from the `humidity` slider: 75 is as damp as real air can be, more is overdrive (`dampness`). The rest is in `VAPOR` |
 | `script/Bombs.lua` | Bombs, detonating them, and `bombValues`: what the options mean for the air |
 | `script/Scatter.lua` | Finds places around the map for bombs. Its numbers are in `SCATTER` |
+| `script/Rockets.lua` | Rockets, from when they are fired until they are a bomb that goes off. Its numbers are in `ROCKET` |
 | `script/Fires.lua` | Fires that Teardown spreads |
 | `script/OptionSet.lua` | The list of options, and saving them |
 | `script/Presets.lua` | Presets that come with the mod, and the ones that users save |
@@ -52,10 +54,11 @@ Every `tick`:
 1. `handleInput`
 2. `scatterTick`: sticks a few bombs to random places, when there are some to come
 3. `scanBrokenTick`: bombs that got broken go off too
-4. `waveTick`: moves the shock waves, and does what they do to things
-5. `detonationTick`: sets off the bombs whose turn it is
-6. `airTick`: for each explosion, `stepAir` when it's time for that, and always `drawAir`. The half of the shock waves behind it is drawn before that, and the half in front after it (`drawWaves`)
-7. `lightFiresTick`: starts a few of the fires that the explosion asked for
+4. `rocketTick`: moves the rockets. One that has to go off is put in front of the other bombs
+5. `waveTick`: moves the shock waves, and does what they do to things
+6. `detonationTick`: sets off the bombs whose turn it is
+7. `airTick`: for each explosion, `stepAir` when it's time for that, and always `drawAir`. The half of the shock waves behind it is drawn before that, and the half in front after it (`drawWaves`)
+8. `lightFiresTick`: starts a few of the fires that the explosion asked for
 
 `detonate` in `Bombs.lua` calls `explodeAir(pos, fuel, values, look, others)`. That finds air that's already there (`findAir`) or makes new air (`createAir`), and adds a source of gas and the bits. Then `startWave` starts the shock wave.
 
@@ -124,7 +127,7 @@ A bit has a place, how much `fuel` is left, `heat` (just the heat of the air whe
 The bits don't push on the air. They only burn in it.
 
 ## Damage
-- __Walls__: `detonate` in `Bombs.lua` sets off one `Explosion` of Teardown itself, in the same place as the bomb. That's what breaks things in to loose pieces. `BLAST_SIZE` is how large it is, that goes with the third root of the fuel. Teardown can't do more than 4, that's a bomb with 5000 fuel. The air finds out about the hole a moment later (`changedAround`), and gets in.
+- __Walls__: `detonate` in `Bombs.lua` sets off one `Explosion` of Teardown itself, in the same place as the bomb. That's what breaks things in to loose pieces. `BLAST_SIZE` is how large it is, that goes with the third root of the fuel. Teardown can't do more than 4, that's a bomb with 5000 fuel. The air finds out about the hole a moment later (`changedAround`), and gets in. A bomb that's shut in on nearly all sides (`isShutIn`), like in a hole that a rocket drilled, waits for that hole. If not, the gas has nowhere to go and there's no fire, or it all shoots out of a narrow hole.
 - __`breakWindows`__: for closed sides it takes the pressure on one side minus the other. A ray finds what's there. If that's glass or foliage and the push is more than its `AIR_STRENGTH`, it makes a hole. There are at most `HOLES` of those each step. The gas gets out where it broke, so the pressure goes down by itself.
 - __The shock wave__ (`Waves.lua`) is a field of its own, because a front that sharp doesn't fit in the cells of the air. `wavePressure` has how much pressure there is at a distance, from the energy of the bomb, with the law that was measured for real blasts on the ground (Sadovsky). That one pressure decides everything: where there's fog, which glass breaks (`shockWindow`), which fuel tanks go off, and how fast things and the player get (`shockSpeed`, by their size and mass, with the same `WIND` and `LIFTS` as the air). It passes only once, so nothing that it gets to may be left out. `shockThings` finds what the front got to since the last tick and that nothing is in front of. The humidity only changes if you can see it.
 - __`blowObjects`__ and __`blowPlayer`__: `airPush` looks at the air on all six sides of something. The wind takes it along, and it goes to where there's less pressure. It gets a part of what the air does and never more, or light debris zigzags. Only places that are open to each other are compared: in a closed room the pressure stays high, and what lies next to a wall would jump. What closes an opening itself, like a door, gets the push that the air there would get (`pushClosed`). Wind gets under things that lie on something (`LIFTS`). With a lot of debris they take turns, and what's worked out is spread over the steps until the next turn. All at once, one thing would jump while the ones next to it stay. `limitPush` keeps it from getting too fast. With zero G, `weightless` takes gravity away from everything that moves.
@@ -203,9 +206,12 @@ Nearly all time goes to the Lua code. For a large explosion about 60% of it is `
 1. `findStandingPlace`: a random point in the map, and from there down to a floor with enough room to stand on it. Every other bomb first looks for a point with something above it, or nearly all of them would be outdoors.
 2. `findSurface`: from the eyes of somebody who stands there it looks in random directions. What's within `REACH` gets the bomb. That's why you can always get to them, and none are inside of a wall.
 
+## Rockets
+`moveRocket` looks along the path as far as the rocket goes in this tick, and the fuse further. When something is there, it puts the rocket exactly where it has to go off, so that doesn't depend on the frame rate. With a fuse below 0 `drillRocket` takes over from the point of impact. It goes on in steps of `DRILL` meters and makes a hole wherever there's something. It stops at `ROCKET_STOPS`, or when `MakeHole` cuts nothing. `pos` is the nose, and the model is behind that, or it would break on its own holes.
+
 ## What's saved
 In the registry, below `savegame.mod.tool.jetfuel.quarkhopper`. That's the name of the mod this started as, and changing it would lose everything that users saved:
-- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `scatter`, `damp` (the humidity slider)
+- `keybind.*`, and `plantmode`, `detonatemode`, `gravitymode`, `spacing`, `scatter`, `fuse`, `damp` (the humidity slider)
 - `active`: the id of the preset in use
 - `edits.<id>`: changes to a preset, only the options that differ
 - `preset.<slot>.name`, `.base` and `.options`: presets of the user

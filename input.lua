@@ -3,6 +3,7 @@
 #include "script/OptionSet.lua"
 #include "script/Bombs.lua"
 #include "script/Scatter.lua"
+#include "script/Rockets.lua"
 
 plantRate = 0.3
 plantTimer = 0
@@ -50,6 +51,9 @@ function handleInput(dt)
 					local drop_pos = VecAdd(camera.pos, VecScale(shoot_dir, 2))
 					table.insert(bombs, createBomb(Spawn("MOD/prefab/Decoder.xml", Transform(drop_pos), false, false)[2]))
 					plantTimer = plantRate
+				elseif plantMode == PLANT_ROCKET then
+					fireRocket(camera.pos, shoot_dir)
+					plantTimer = ROCKET.PAUSE
 				elseif hit then
 					if plantMode == PLANT_STICK then
 						-- stick it to a surface
@@ -81,6 +85,7 @@ function handleInput(dt)
 
 		if InputPressed(KEY.CLEAR.key) then
 			clearBombs()
+			clearRockets()
 			toScatter = 0
 			clearAirs()
 			waves = {}

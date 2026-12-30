@@ -30,6 +30,9 @@ end
 function clearBombs()
 	local shapes = FindShapes("decoder", true)
 	for i=1, #shapes do Delete(shapes[i]) end
+	for i=1, #toDetonate do
+		if toDetonate[i].body ~= nil then Delete(toDetonate[i].body) end
+	end
 	bombs, toDetonate = {}, {}
 end
 
@@ -60,25 +63,47 @@ function detonationTick(dt)
 	end
 end
 
--- Returns false when it has to wait until there's room for it
+-- Returns false when it has to wait
 function detonate(bomb)
-	local pos = get_shape_center(bomb.shape)
+	-- a rocket already has a place, and no shape
+	local pos = bomb.pos or get_shape_center(bomb.shape)
 	if pos == nil then return true end -- completely destroyed
 	if not airHasRoom(pos) then return false end
-	-- a bit away from what it sticks to
-	if bomb.dir ~= nil then pos = VecAdd(pos, VecScale(bomb.dir, 0.3)) end
-	if HasTag(bomb.shape, "decoder") then
-		Delete(bomb.shape)
-	end
 	local values = bombValues()
-	-- Teardown itself is what's best at breaking things in to loose pieces
-	if values.BLAST_SIZE > 0 then Explosion(pos, values.BLAST_SIZE) end
+	if bomb.starts == nil then
+		-- a bit away from what it sticks to
+		if bomb.dir ~= nil then pos = VecAdd(pos, VecScale(bomb.dir, 0.3)) end
+		if bomb.body ~= nil then
+			Delete(bomb.body)
+		elseif HasTag(bomb.shape, "decoder") then
+			Delete(bomb.shape)
+		end
+		bomb.pos, bomb.shape, bomb.body, bomb.starts = pos, nil, nil, 0
+		-- Teardown itself is what's best at breaking things in to loose pieces. That takes a moment, and when it's shut in the
+		-- gas has nowhere to go until then
+		if values.BLAST_SIZE > 0 then
+			if isShutIn(pos, values.CELL) then bomb.starts = GetTime() + 0.15 end
+			Explosion(pos, values.BLAST_SIZE)
+		end
+		PlaySound(boomSound, pos, 5)
+		PlaySound(rumbleSound, pos, 5)
+	end
+	if GetTime() < bomb.starts then return false end
 	if explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), bombSpacing.value == 0 and #toDetonate - 1 or 0) then
 		startWave(pos, TOOL.fuel.value, TOOL.force.value, TOOL.damage.value, TOOL.wind.value)
 	end
-	PlaySound(boomSound, pos, 5)
-	PlaySound(rumbleSound, pos, 5)
 	return true
+end
+
+-- if there's something solid this close on nearly all sides
+function isShutIn(pos, far)
+	local closed = 0
+	for axis=1, 3 do for side=-1, 1, 2 do
+		local dir = Vec(0, 0, 0)
+		dir[axis] = side
+		if airRay(pos, dir, far) then closed = closed + 1 end
+	end end
+	return closed >= 5
 end
 
 -- What the options mean for the air. With all of them at 1 it's what's in AIR.

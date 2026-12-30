@@ -10,6 +10,7 @@
 #include "script/Waves.lua"
 #include "script/Bombs.lua"
 #include "script/Scatter.lua"
+#include "script/Rockets.lua"
 #include "script/Presets.lua"
 
 ------------------------------------------------
@@ -38,6 +39,7 @@ function tick(dt)
 	handleInput(dt)
 	if toScatter > 0 then scatterTick() end
 	scanBrokenTick()
+	rocketTick(dt)
 	waveTick(dt)
 	detonationTick(dt)
 	drawWaves(false)
@@ -57,7 +59,7 @@ function tick(dt)
 				DrawShapeOutline(bombs[i].shape, 1, 1, 0, 1)
 			end
 			for i=1, #toDetonate do
-				DrawShapeOutline(toDetonate[i].shape, 1, 0, 0, 1)
+				if toDetonate[i].shape ~= nil then DrawShapeOutline(toDetonate[i].shape, 1, 0, 0, 1) end
 			end
 		end
 	end
@@ -69,6 +71,7 @@ function loadModes()
 	local savedGravity = tonumber(GetString(REG.TOOL_GRAVITY_MODE))
 	bombSpacing.value = tonumber(GetString(REG.TOOL_SPACING)) or bombSpacing.value
 	scatterCount.value = tonumber(GetString(REG.TOOL_SCATTER)) or scatterCount.value
+	fuse.value = tonumber(GetString(REG.TOOL_FUSE)) or fuse.value
 	humidity.value = tonumber(GetString(REG.TOOL_HUMIDITY)) or humidity.value
 	if savedGravity ~= nil and GRAVITY_MODES[savedGravity] ~= nil then gravityMode = savedGravity end
 	if savedPlant ~= nil and PLANT_MODES[savedPlant] ~= nil then plantMode = savedPlant end
@@ -94,6 +97,7 @@ end
 function saveSliders()
 	SetString(REG.TOOL_SPACING, bombSpacing.value)
 	SetString(REG.TOOL_SCATTER, scatterCount.value)
+	SetString(REG.TOOL_FUSE, fuse.value)
 	SetString(REG.TOOL_HUMIDITY, humidity.value)
 end
 

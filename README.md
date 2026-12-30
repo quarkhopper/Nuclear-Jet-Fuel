@@ -9,12 +9,20 @@ Everything you see comes from that. Nothing in the code knows about mushrooms, w
 | O | Open the menu |
 | LMB | Plant a bomb |
 | X | Detonate |
-| M | Change how to plant: stick it to a surface, drop it in front of you, or turn an object into a bomb |
+| M | Change how to plant: stick it to a surface, drop it in front of you, turn an object into a bomb, or fire a rocket |
 | B | Change how to detonate: all or one, oldest or newest first |
 | N | Scatter bombs around the map |
 | V | Clear all bombs and fire |
 
 The keys can be changed in the options of the mod. A bomb that gets broken goes off too, so they set each other off. "Seconds between bombs" in the menu spaces them out when you detonate all of them, up to 20 seconds. At 0 they all go off together. Bombs use the preset that's active when they go off.
+
+## Rockets
+Choose "Fire a rocket" with M or in the menu, and LMB fires one. It flies straight to where you aim, and brings a bomb with the active preset. It goes off by itself, X isn't needed. The slider "Rockets: meters before the target" in the menu is the fuse:
+- __0__: on impact.
+- __Above 0__: that many meters before it gets there, up to 20. When the target is already closer than that, it goes off right in front of you.
+- __Below 0__: it drills that far in to the target first, up to 10 meters, and makes a hole through everything on its way. So with -3 it goes through the wall and explodes in the room behind it. What can't be broken stops it, and then it goes off right there.
+
+Glass and leaves count as a target too. A rocket that something else breaks goes off where it is, and one that hits nothing is gone after 300 meters.
 
 ## Scattering bombs
 N sticks 10 bombs to random places around the map, on floors, walls and ceilings, indoors and outdoors. They're always within reach of a place where you can stand. "Bombs to scatter around the map at once" in the menu changes how many, up to 50. They're the same as the ones you plant yourself: X detonates them and V clears them. Only a few explosions fit at the same time, so with a lot of them the rest wait for their turn.
