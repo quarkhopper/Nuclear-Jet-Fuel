@@ -11,11 +11,12 @@ ROCKET = {
 	FURTHEST = 300, -- meters, then it's gone
 	HOLE = 0.35, -- meters, the radius of what it drills
 	DRILL = 0.3, -- meters between those holes
+	BACK = 1, -- meters back from what it can't drill in to, or it could go off under that
 	NOSE = 1.15, -- meters from its nose to the middle of the model, with room for the hole so that doesn't break the rocket
 	TAIL = 2, -- meters from its nose to where the smoke comes out
 	PUFF = 0.4 -- meters between puffs of smoke
 }
--- What Teardown can't make holes in, it goes off right there. The same for a wall where the drill cuts nothing
+-- What Teardown can't make holes in, it goes off in front of that. The same for a wall that's still there after drilling
 ROCKET_STOPS = {rock = true, heavymetal = true, unphysical = true}
 
 rockets = {}
@@ -32,7 +33,10 @@ function fireRocket(from, dir)
 	local rot = QuatLookAt(from, VecAdd(from, dir))
 	local spawned = Spawn("MOD/prefab/Rocket.xml", Transform(VecAdd(from, VecScale(dir, -ROCKET.NOSE)), rot), true)
 	-- pos is its nose. drilled is nil until it hits something
-	rockets[#rockets + 1] = {pos = from, dir = dir, rot = rot, body = spawned[1], shape = spawned[2], fuse = fuse.value, flown = 0, drilled = nil}
+	-- the middle of the model, seen from its body
+	local x, y, z, voxel = GetShapeSize(spawned[2])
+	local middle = TransformToParentPoint(GetShapeLocalTransform(spawned[2]), VecScale(Vec(x, y, z), voxel / 2))
+	rockets[#rockets + 1] = {middle = middle, pos = from, dir = dir, rot = rot, body = spawned[1], shape = spawned[2], fuse = fuse.value, flown = 0, drilled = nil}
 	PlaySound(launchSound, from, 10)
 end
 
@@ -49,7 +53,7 @@ function rocketTick(dt)
 		if not done then done, normal = moveRocket(rocket, ROCKET.SPEED * dt) end
 		if done then
 			-- it's a bomb like any other, but it doesn't wait for its turn
-			table.insert(toDetonate, 1, {pos = rocket.pos, dir = normal, body = rocket.body, now = true})
+			table.insert(toDetonate, 1, {pos = rocket.pos, dir = normal, out = VecScale(rocket.dir, -1), body = rocket.body, now = true})
 		end
 		if done or rocket.flown > ROCKET.FURTHEST then
 			if not done then Delete(rocket.body) end
@@ -64,43 +68,67 @@ function moveRocket(rocket, step)
 	if rocket.drilled == nil then
 		-- other rockets aren't a target
 		for i=1, #rockets do QueryRejectShape(rockets[i].shape) end
-		local hit, dist, out = QueryRaycast(rocket.pos, rocket.dir, step + math.max(-rocket.fuse, 0))
+		local hit, dist, out, shape = QueryRaycast(rocket.pos, rocket.dir, step + math.max(-rocket.fuse, 0))
 		if hit and rocket.fuse > 0 then
 			rocket.pos, rocket.drilled, step = VecAdd(rocket.pos, VecScale(rocket.dir, dist)), 0, step - dist
+			rocket.free, rocket.stuck = 0, 0
+		elseif hit and rocket.fuse == 0 and tooHard(shape, VecAdd(rocket.pos, VecScale(rocket.dir, dist + 0.05))) then
+			done, rocket.pos = true, VecAdd(rocket.pos, VecScale(rocket.dir, math.max(dist - ROCKET.BACK, 0)))
 		else
 			-- when the target is closer than that from the start, it goes off right away
 			if hit then done, normal, step = true, rocket.fuse == 0 and out or nil, math.max(dist + rocket.fuse, 0) end
 			rocket.pos = VecAdd(rocket.pos, VecScale(rocket.dir, step))
 		end
 	end
-	if rocket.drilled ~= nil then done, normal = drillRocket(rocket, step) end
+	if rocket.drilled ~= nil then done = drillRocket(rocket, step) end
 	rocket.flown = rocket.flown + VecLength(VecSub(rocket.pos, start))
 	drawRocket(rocket, start)
 	return done, normal
 end
 
--- Goes on through whatever is in the way, until it's as deep as the fuse says or something is too hard. Returns the same
+function tooHard(shape, point)
+	return ROCKET_STOPS[GetShapeMaterialAtPosition(shape, point)]
+end
+
+-- Goes on through whatever is in the way, until it's as deep as the fuse says or something is too hard. Returns if it's done
 function drillRocket(rocket, step)
-	while step > 0 do
+	-- Is it really open, as far as it drilled? The holes can be in something else that's next to an unbreakable floor.
+	local behind = rocket.drilled - rocket.free
+	if behind > 0 then
+		QueryRequire("physical static")
+		QueryRejectShape(rocket.shape)
+		local hit, dist = QueryRaycast(VecAdd(rocket.pos, VecScale(rocket.dir, -behind)), rocket.dir, behind)
+		if hit then
+			-- a few ticks, to be sure that it's not just a hole that's late
+			rocket.stuck = rocket.stuck + 1
+			if rocket.stuck < 3 then return false end
+			return stopRocket(rocket, behind - dist)
+		end
+		rocket.free, rocket.stuck = rocket.drilled, 0
+	end
+	if rocket.drilled >= rocket.fuse - 0.001 then return true end
+	while step > 0.001 and rocket.drilled < rocket.fuse - 0.001 do
 		local far = math.min(ROCKET.DRILL, step, rocket.fuse - rocket.drilled)
 		for i=1, #rockets do QueryRejectShape(rockets[i].shape) end
-		local hit, dist, out, shape = QueryRaycast(rocket.pos, rocket.dir, far + 0.05)
-		if hit and (ROCKET_STOPS[GetShapeMaterialAtPosition(shape, VecAdd(rocket.pos, VecScale(rocket.dir, dist + 0.05)))]
-			or MakeHole(VecAdd(rocket.pos, VecScale(rocket.dir, far)), ROCKET.HOLE, ROCKET.HOLE, ROCKET.HOLE) == 0) then
-			rocket.pos = VecAdd(rocket.pos, VecScale(rocket.dir, dist))
-			-- inside of something there's no surface, then it's back the way it came
-			return true, dist > 0 and out or VecScale(rocket.dir, -1)
+		local hit, dist, _, shape = QueryRaycast(rocket.pos, rocket.dir, far + 0.05)
+		if hit then
+			if tooHard(shape, VecAdd(rocket.pos, VecScale(rocket.dir, dist + 0.05))) then return stopRocket(rocket, -dist) end
+			MakeHole(VecAdd(rocket.pos, VecScale(rocket.dir, far)), ROCKET.HOLE, ROCKET.HOLE, ROCKET.HOLE)
 		end
 		rocket.pos, rocket.drilled, step = VecAdd(rocket.pos, VecScale(rocket.dir, far)), rocket.drilled + far, step - far
-		if rocket.drilled >= rocket.fuse - 0.001 then return true end
 	end
 	return false
 end
 
+-- too hard, this far behind the nose. It goes off a bit in front of that
+function stopRocket(rocket, behind)
+	rocket.pos = VecAdd(rocket.pos, VecScale(rocket.dir, -behind - ROCKET.BACK))
+	return true
+end
+
 function drawRocket(rocket, start)
 	local place = Transform(VecAdd(rocket.pos, VecScale(rocket.dir, -ROCKET.NOSE)), rocket.rot)
-	-- the bottom of the model is at 0
-	place.pos = TransformToParentPoint(place, Vec(0, -0.2, 0))
+	place.pos = TransformToParentPoint(place, VecScale(rocket.middle, -1))
 	SetBodyTransform(rocket.body, place)
 	SetBodyDynamic(rocket.body, false)
 	local tail = VecAdd(rocket.pos, VecScale(rocket.dir, -ROCKET.TAIL))

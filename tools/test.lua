@@ -122,13 +122,35 @@ tests[#tests + 1] = {"rockets", function()
 	pos = fire(9.5, out, west)
 	check(math.abs(pos[1] - wall + 9.5) < 0.05, "through two walls", round(pos[1]))
 	pos = fire(5, Vec(0, 1, 30), Vec(0, 0, -1), "hall")
-	check(math.abs(pos[3] - 3) < 0.05 and #rockets == 0, "it goes off where it can't go any further", round(pos[3]))
+	check(math.abs(pos[3] - 4) < 0.05 and #rockets == 0, "a meter before what it can't drill in to", round(pos[3]))
 	check(airs[1] and #airs[1].bits > 100, "and it explodes there")
 	local drill = MakeHole
 	MakeHole = function(...) if #rockets > 0 then return 0 end return drill(...) end
 	pos = fire(3, out, west)
 	MakeHole = drill
-	check(math.abs(pos[1] - wall) < 0.05 and airs[1] and #airs[1].bits > 100, "an unbreakable wall is the same as an impact", round(pos[1]))
+	check(math.abs(pos[1] - wall - 1) < 0.05 and airs[1] and #airs[1].bits > 100, "the same when the drill cuts nothing", round(pos[1]))
+	-- a thin floor that can't break, with grass on it and nothing below
+	WORLDS.lawn = function() addBox("rock", -60, -0.3, -60, 60, 0, 60) addBox("dirt", -60, 0, -60, 60, 0.15, 60) end
+	local below = 0
+	for n = 1, 12 do
+		local drills = n % 3 * 2
+		pos = fire(drills, Vec(0, 6, 0), VecNormalize(Vec(n % 4 / 3, -1, n % 5 / 5)), "lawn")
+		frame(10)
+		if pos == nil or pos[2] < 0 or airs[1] == nil then below = below + 1 end
+		for _, bit in ipairs(airs[1] and airs[1].bits or {}) do if bit.y < -0.3 then below = below + 1 end end
+	end
+	check(below == 0, "not under an unbreakable floor", below)
+	-- walls that can't break, too close together for the cells of the air
+	local duds = 0
+	for n, wide in ipairs({0.3, 0.5, 0.8, 0.3, 0.5, 0.8}) do
+		newGame("ground") quick()
+		addBox("rock", -6, 0, -6, -wide / 2, 4, 6) addBox("rock", wide / 2, 0, -6, 6, 4, 6)
+		if n > 3 then TOOL.fuel.value = 5000 end
+		toDetonate[1] = {pos = Vec(0, 1.5, n / 2), now = true}
+		frame(12)
+		if airs[1] == nil or #airs[1].bits == 0 then duds = duds + 1 end
+	end
+	check(duds == 0, "no duds where it's narrow", duds)
 	pos = fire(1.2, Vec(20, 8, 20), Vec(0, -1, 0))
 	frame(8)
 	check(math.abs(pos[2] + 1.2) < 0.05 and airs[1] and #airs[1].bits > 100, "in the ground", round(pos[2]))

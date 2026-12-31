@@ -211,38 +211,60 @@ function airHasRoom(pos)
 	return #airs < AIR.MOST or findAir(pos) ~= nil
 end
 
--- Out of something solid, for a bomb that's inside of it
-function openSpot(pos)
-	local hit, dist = airRay(pos, Vec(0, 1, 0), 0.05)
-	if not hit or dist > 0 then return pos end
+-- Out of something solid, for a bomb that's inside of it. Never to the other side of it: out is the way back
+function openSpot(pos, out)
+	if not isSolid(pos) then return pos end
 	local best, nearest = pos, 0
 	for i=1, 24 do
-		local dir = i == 1 and Vec(0, 1, 0) or VecNormalize(random_vec(1))
+		local dir = i == 1 and out or VecNormalize(random_vec(1))
+		if VecDot(dir, out) < 0 then dir = VecScale(dir, -1) end
 		local from = VecAdd(pos, VecScale(dir, 3))
-		hit, dist = airRay(from, VecScale(dir, -1), 3)
+		local hit, dist = airRay(from, VecScale(dir, -1), 3)
 		if hit and dist > nearest then best, nearest = VecAdd(from, VecScale(dir, 0.3 - dist)), dist end
 	end
 	return best
 end
 
--- Sets off this much fuel. The values are the ones from AIR that are different for this explosion, and the
--- look has the colors. When others are going off too there are fewer bits for each. Returns false
--- when there's no air at all to go off in.
-function explodeAir(pos, amount, values, look, others)
-	useAir({values = values})
-	pos = openSpot(pos)
-	local a = findAir(pos) or createAir(pos, airBelow(pos))
-	values.CELL = a.cell
-	a.values = values
-	useAir(a)
-	a.last, a.hurry = a.time, 1
+function isSolid(pos)
+	local hit, dist = airRay(pos, Vec(0, 1, 0), 0.05)
+	return hit and dist <= 0
+end
+
+-- The middle of the nearest cell that air can flow through. What's behind a wall or the wrong way counts as further.
+function openCell(pos, out)
+	local a, wide, high = air, AIR.WIDE, AIR.HIGH
+	local best, nearest = nil, 1e9
+	local x, y, z = airCell(pos)
+	for cz=math.max(z - 5, a.z0 + 1), math.min(z + 5, a.z1 - 1) do
+		for cy=math.max(y - 5, a.y0 + 1), math.min(y + 5, a.y1 - 1) do
+			for cx=math.max(x - 5, a.x0 + 1), math.min(x + 5, a.x1 - 1) do
+				if a.around[cx + (cy - 1) * wide + (cz - 1) * wide * high] > 0 then
+					local place = Vec(a.x + cx * AIR.CELL, a.y + cy * AIR.CELL, a.z + cz * AIR.CELL)
+					local way = VecSub(place, pos)
+					local dist = VecLength(way)
+					local far = VecDot(way, out) < 0 and dist * 3 or dist
+					if far < nearest and dist > 0.01 and airRay(pos, VecScale(way, 1 / dist), dist) then far = far * 2 end
+					if far < nearest and not isSolid(place) then best, nearest = place, far end
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- the cell that a place is in
+function airCell(pos)
+	local a, floor = air, math.floor
+	return floor((pos[1] - a.x) / AIR.CELL + 0.5), floor((pos[2] - a.y) / AIR.CELL + 0.5), floor((pos[3] - a.z) / AIR.CELL + 0.5)
+end
+
+-- The gas comes out of the cells around a place, less where there's less room to go to. Returns nil when they're all closed.
+function airSource(pos, amount, radius)
+	local a = air
 	local cell, wide, high = AIR.CELL, AIR.WIDE, AIR.HIGH
-	-- the gas comes out of a small ball
-	local radius = 0.6 + 0.05 * amount ^ (1 / 3)
 	local reach = radius + 0.7 * cell
 	local cells = math.ceil(reach / cell)
-	local floor = math.floor
-	local midX, midY, midZ = floor((pos[1] - a.x) / cell + 0.5), floor((pos[2] - a.y) / cell + 0.5), floor((pos[3] - a.z) / cell + 0.5)
+	local midX, midY, midZ = airCell(pos)
 	-- the first one is in the middle, even when that's not exactly in the middle of the cell
 	local middle = #a.bits == 0 and Vec(a.x + midX * cell, a.y + midY * cell, a.z + midZ * cell) or pos
 	local total = 0
@@ -255,19 +277,50 @@ function explodeAir(pos, amount, values, look, others)
 			local far = VecLength(way)
 			if dist < reach and (far < 0.01 or not airRay(pos, VecScale(way, 1 / far), far)) then
 				local index = x + (y - 1) * wide + (z - 1) * wide * high
-				-- less where there's less room to go to
 				local part = (1 - (dist / reach) ^ 2) * a.around[index] * (1 + AIR.ROUGH * (math.random() * 2 - 1))
 				total = total + part
 				source.cells[#source.cells + 1] = {index = index, amount = part}
 			end
 		end
 	end end end
-	if total <= 0 then
+	if total <= 0 then return nil end
+	for i=1, #source.cells do source.cells[i].amount = source.cells[i].amount / total end
+	return source
+end
+
+-- Sets off this much fuel. The values are the ones from AIR that are different for this explosion, and the
+-- look has the colors. When others are going off too there are fewer bits for each. out is
+-- the way back to where the bomb came from. Returns false when there's no room for the gas. After the blast has made its hole
+-- (blasted) it comes out of the nearest opening then, and it's only false when there's none at all.
+function explodeAir(pos, amount, values, look, others, out, blasted)
+	useAir({values = values})
+	out = out or Vec(0, 1, 0)
+	pos = openSpot(pos, out)
+	local a = findAir(pos) or createAir(pos, airBelow(pos))
+	values.CELL = a.cell
+	a.values = values
+	useAir(a)
+	a.last, a.hurry = a.time, 1
+	-- air that was already there doesn't know about the hole yet
+	if blasted and #a.bits > 0 then
+		changedAround(pos, math.max(AIR.BLAST_SIZE, AIR.CELL))
+		while #a.changed > 0 do lookAgain() end
+	end
+	-- the gas comes out of a small ball
+	local radius = 0.6 + 0.05 * amount ^ (1 / 3)
+	local source = airSource(pos, amount, radius)
+	if source == nil and blasted then
+		local opening = openCell(pos, out)
+		if opening ~= nil then
+			pos = opening
+			source = airSource(pos, amount, radius)
+		end
+	end
+	if source == nil then
 		useAir(nil)
 		if #a.bits == 0 then removeAir(#airs) end -- it was only made for this one
 		return false
 	end
-	for i=1, #source.cells do source.cells[i].amount = source.cells[i].amount / total end
 	a.sources[#a.sources + 1] = source
 	a.blasts[#a.blasts + 1] = {point = pos, size = AIR.BLAST_SIZE, time = a.time + 0.1}
 	chooseAirRows()

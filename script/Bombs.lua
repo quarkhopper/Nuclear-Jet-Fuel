@@ -72,6 +72,7 @@ function detonate(bomb)
 	local values = bombValues()
 	if bomb.starts == nil then
 		-- a bit away from what it sticks to
+		bomb.out = bomb.out or bomb.dir
 		if bomb.dir ~= nil then pos = VecAdd(pos, VecScale(bomb.dir, 0.3)) end
 		if bomb.body ~= nil then
 			Delete(bomb.body)
@@ -82,15 +83,21 @@ function detonate(bomb)
 		-- Teardown itself is what's best at breaking things in to loose pieces. That takes a moment, and when it's shut in the
 		-- gas has nowhere to go until then
 		if values.BLAST_SIZE > 0 then
-			if isShutIn(pos, values.CELL) then bomb.starts = GetTime() + 0.15 end
+			bomb.blasted = isShutIn(pos, values.CELL)
+			if bomb.blasted then bomb.starts = GetTime() + 0.15 end
 			Explosion(pos, values.BLAST_SIZE)
 		end
 		PlaySound(boomSound, pos, 5)
 		PlaySound(rumbleSound, pos, 5)
 	end
 	if GetTime() < bomb.starts then return false end
-	if explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), bombSpacing.value == 0 and #toDetonate - 1 or 0) then
+	if explodeAir(pos, TOOL.fuel.value, values, makeLook(TOOL.fireColor.value, TOOL.smokeColor.value), bombSpacing.value == 0 and #toDetonate - 1 or 0,
+		bomb.out, bomb.blasted) then
 		startWave(pos, TOOL.fuel.value, TOOL.force.value, TOOL.damage.value, TOOL.wind.value)
+	elseif not bomb.blasted then
+		-- no room, so this one waits for its hole too
+		bomb.blasted, bomb.starts = true, GetTime() + 0.15
+		return false
 	end
 	return true
 end

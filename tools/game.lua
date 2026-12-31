@@ -39,7 +39,7 @@ function TransformToParentPoint(t, p) return VecAdd(t.pos, p) end
 local HARDNESS = {glass = 1, wood = 1, dirt = 1, plaster = 1, masonry = 2, metal = 2, hardmetal = 3, hardmasonry = 3, rock = 9}
 local boxes, holes, holeCells
 
-local function addBox(material, x0, y0, z0, x1, y1, z1) boxes[#boxes + 1] = {x0, y0, z0, x1, y1, z1, material = material} end
+function addBox(material, x0, y0, z0, x1, y1, z1) boxes[#boxes + 1] = {x0, y0, z0, x1, y1, z1, material = material} end
 
 -- with a door on one side, and a window on the other if it has any
 local function addRoom(material, w, h, d, t, window)
@@ -286,6 +286,8 @@ function Spawn(_, transform)
 end
 function SetBodyTransform(shape, transform) bombShapes[shape - 1000].pos = transform.pos end
 function SetBodyDynamic() end
+function GetShapeSize() return 5, 5, 15, 0.1 end
+function GetShapeLocalTransform() return Transform(Vec(-0.25, 0, -0.75)) end
 function GetShapeVoxelCount(shape) return bombShapes[shape - 1000].gone and 0 or 5 end
 function GetShapeBounds(shape)
 	if type(shape) == "table" then return Vec(shape[1], shape[2], shape[3]), Vec(shape[4], shape[5], shape[6]) end

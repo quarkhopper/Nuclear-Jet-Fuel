@@ -19,7 +19,7 @@ The keys can be changed in the options of the mod. A bomb that gets broken goes 
 ## Rockets
 Choose "Fire a rocket" with M or in the menu, and LMB fires one. It flies straight to where you aim, and brings a bomb with the active preset. It goes off by itself, X isn't needed. The slider "Rockets: meters into the target" in the menu is the fuse:
 - __0__: on impact.
-- __Above 0__: it drills that far in to the target first, up to 10 meters, and makes a hole through everything on its way. So with 3 it goes through the wall and explodes in the room behind it. What can't be broken stops it, and then it goes off right there.
+- __Above 0__: it drills that far in to the target first, up to 10 meters, and makes a hole through everything on its way. So with 3 it goes through the wall and explodes in the room behind it. What can't be broken stops it, and then it goes off a meter in front of that.
 - __Below 0__: that many meters before it gets there, up to 20. When the target is already closer than that, it goes off right in front of you.
 
 Glass and leaves count as a target too. A rocket that something else breaks goes off where it is, and one that hits nothing is gone after 300 meters.
