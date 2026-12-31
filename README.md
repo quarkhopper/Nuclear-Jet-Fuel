@@ -7,7 +7,7 @@ Everything you see comes from that. Nothing in the code knows about mushrooms, w
 | Key | |
 |---|---|
 | O | Open the menu |
-| LMB | Plant a bomb |
+| LMB | Plant a bomb, or fire a rocket |
 | X | Detonate |
 | M | Change how to plant: stick it to a surface, drop it in front of you, turn an object into a bomb, or fire a rocket |
 | B | Change how to detonate: all or one, oldest or newest first |
@@ -19,7 +19,7 @@ The keys can be changed in the options of the mod. A bomb that gets broken goes 
 ## Rockets
 Choose "Fire a rocket" with M or in the menu, and LMB fires one. It flies straight to where you aim, and brings a bomb with the active preset. It goes off by itself, X isn't needed. The slider "Rockets: meters into the target" in the menu is the fuse:
 - __0__: on impact.
-- __Above 0__: it drills that far in to the target first, up to 10 meters, and makes a hole through everything on its way. So with 3 it goes through the wall and explodes in the room behind it. What can't be broken stops it, and then it goes off a meter in front of that.
+- __Above 0__: it drills that far into the target first, up to 10 meters, and makes a hole through everything on its way. So with 3 it goes through the wall and explodes in the room behind it. What can't be broken stops it, and then it goes off a meter in front of that.
 - __Below 0__: that many meters before it gets there, up to 20. When the target is already closer than that, it goes off right in front of you.
 
 Glass and leaves count as a target too. A rocket that something else breaks goes off where it is, and one that hits nothing is gone after 300 meters.
@@ -59,14 +59,14 @@ Where 1 is the normal value, 2 is twice as much.
 - __Soot__ and __how long smoke lasts__
 - __Fire color__ and __smoke color__
 - __How bright the fire is__, and the __light on everything around it__
-- __How much it breaks__: how large the hole is that it blasts in to walls, and how much the heat eats away. More fuel makes that larger too, up to the most that Teardown can do.
+- __How much it breaks__: how large the hole is that it blasts into walls, and how much the heat eats away. More fuel makes that larger too, up to the most that Teardown can do.
 - __How hard it throws things and you__
 - __How many fires it starts__
 - __How much flames hurt you__, and __from how far away__. Not through a wall.
-- __Detail__: how many bits the fuel is divided in to. Lower is faster.
+- __Detail__: how many bits the fuel is divided into. Lower is faster.
 
 ## Known limitations
-- __Very large bombs see buildings less exactly.__ The cells of the air are 1 meter for a normal bomb, and up to 2.5 meters for the largest. Narrow corridors and doors get blurry then.
+- __Very large bombs see buildings less exactly.__ The cells of the air are 1 meter for a normal bomb, and up to 2.5 meters for the largest. Narrow corridors and doors get blurry then. In a gap that's narrower than a cell, the fire can come out of the nearest opening instead of from the bomb itself.
 - __Photo mode doesn't work properly.__ The flames are flat pictures that turn to the camera, but Teardown doesn't tell mods where the camera of photo mode is. As soon as you move it to another side, you see the flames on edge. Camera mods don't have this problem.
 
 ## For developers

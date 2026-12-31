@@ -1,4 +1,4 @@
-CURRENT_VERSION = "8.0"
+CURRENT_VERSION = "8.1"
 TOOL_NAME = "Nuclear Jet Fuel"
 
 -- delimiters

@@ -46,6 +46,7 @@ __Everything has to come from that.__ There's no code for mushrooms, windows, ch
 | `script/Defs.lua` | Version, registry keys, key bindings, modes |
 | `script/HSVRGB.lua`, `script/Utils.lua` | Helpers |
 | `img/fire1-8.png`, `img/smoke1-8.png`, `img/fog.png` | Pictures of flames, smoke and fog |
+| `prefab/`, `vox/`, `snd/` | The models of the bomb and the rocket, and the sounds |
 
 It's all plain functions and tables, without objects that have methods. Teardown can save and load the state of a script in the middle of the game, and that only works with plain data.
 
@@ -60,7 +61,7 @@ Every `tick`:
 7. `airTick`: for each explosion, `stepAir` when it's time for that, and always `drawAir`. The half of the shock waves behind it is drawn before that, and the half in front after it (`drawWaves`)
 8. `lightFiresTick`: starts a few of the fires that the explosion asked for
 
-`detonate` in `Bombs.lua` calls `explodeAir(pos, fuel, values, look, others)`. That finds air that's already there (`findAir`) or makes new air (`createAir`), and adds a source of gas and the bits. Then `startWave` starts the shock wave.
+`detonate` in `Bombs.lua` calls `explodeAir(pos, fuel, values, look, others, out, blasted)`. That finds air that's already there (`findAir`) or makes new air (`createAir`), and adds a source of gas and the bits. Then `startWave` starts the shock wave.
 
 - `airs` is the list of explosions that are going on. Bombs within `TOGETHER` cells share one, so they really push on each other. There can be `MOST` of them, then bombs wait. `makeAirRoom` lets the smoke of an old one go away faster for that.
 - `air` is the one that's being worked out right now. Nearly every function starts with `local a = air`.
